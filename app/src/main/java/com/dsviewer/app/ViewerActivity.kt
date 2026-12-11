@@ -71,6 +71,8 @@ class ViewerActivity : AppCompatActivity() {
 
     private lateinit var docTabs: ChromeTabBar
     private lateinit var undoButton: View
+    /** 하단(도구) 툴바 맨 앞의 실행 취소: [undoButton]과 같은 일 */
+    private lateinit var toolUndoButton: View
     private lateinit var redoButton: View
     private lateinit var saveButton: View
     private lateinit var overviewButton: ImageButton
@@ -198,6 +200,7 @@ class ViewerActivity : AppCompatActivity() {
         }
 
         undoButton = findViewById(R.id.actionUndo)
+        toolUndoButton = findViewById(R.id.toolUndo)
         redoButton = findViewById(R.id.actionRedo)
         saveButton = findViewById(R.id.actionSave)
         overviewButton = findViewById(R.id.actionOverview)
@@ -1198,6 +1201,7 @@ class ViewerActivity : AppCompatActivity() {
         viewMenuButton.setOnClickListener { showViewMenu(it) }
         // 쪽을 넣고 빼는 중에는 기다린다 (PDF를 다 만든 뒤에야 기록이 생기므로)
         undoButton.setOnClickListener { if (current?.pagesBusy == false) { textEditor.commit(); docView.clearSelection(); ink?.undo() } }
+        toolUndoButton.setOnClickListener { undoButton.performClick() }
         redoButton.setOnClickListener { if (current?.pagesBusy == false) { textEditor.commit(); docView.clearSelection(); ink?.redo() } }
         // 저장 단추: 바로 덮어쓰기 저장 (다른 이름으로 저장·이미지로 저장은 ⋮ 메뉴의 '저장' 안)
         saveButton.setOnClickListener { current?.let { saver.save(it, asNew = false) } }
@@ -1283,6 +1287,7 @@ class ViewerActivity : AppCompatActivity() {
         applyTopIconSize()
         val inkDoc = ink
         undoButton.setEnabledAlpha(inkDoc?.canUndo == true)
+        toolUndoButton.setEnabledAlpha(inkDoc?.canUndo == true)
         redoButton.setEnabledAlpha(inkDoc?.canRedo == true)
         saveButton.setEnabledAlpha(inkDoc != null && current?.review == null)
         overviewButton.setEnabledAlpha(inkDoc != null)
@@ -3284,9 +3289,15 @@ class ViewerActivity : AppCompatActivity() {
                 applyActionOrder()
             },
         )
+        // 하단 툴바 맨 앞의 실행 취소 (도구가 아니라 차례 바꾸기에 끼지 않는다: 목록의 첫 줄)
+        val bottomUndo = OptionItem(icon(R.drawable.ic_undo), "실행 취소", { tools.undoShown() }, { on ->
+            prefs.edit().putBoolean("showToolUndo", on).apply()
+            tools.applyUndoVisibility()
+            true
+        }, "툴바 맨 앞의 실행 취소 단추입니다. 위 툴바까지 손을 뻗지 않고 바로 되돌립니다.")
         val bottom = OptionCategory(
             "하단 툴바", "펜·지우개 같은 도구 아이콘을 표시하거나 숨깁니다. 왼쪽 손잡이를 위아래로 끌어 순서를 바꿀 수 있습니다. 도구는 하나는 남겨 두어야 합니다.",
-            { tools.toolNames.map { (t, name) ->
+            { listOf(bottomUndo) + tools.toolNames.map { (t, name) ->
                 // 보정 펜 아이콘은 직접 그리는 Drawable이라 복사할 수 없어서 새로 만든다
                 OptionItem({
                     if (t == Tool.SHAPE) ShapePenDrawable(this).also { it.markColor = docView.penColor }
@@ -3310,9 +3321,11 @@ class ViewerActivity : AppCompatActivity() {
             listOf(iconSizeChoice("toolIconSize", tools::applyToolIconSize)),
             onReorder = { from, to ->
                 val order = tools.toolNames.map { it.first }.toMutableList()
-                // 맨 끝의 '자' 줄은 차례를 바꾸지 않는다
-                if (from !in order.indices || to !in order.indices) return@OptionCategory
-                order.add(to, order.removeAt(from))
+                // 맨 앞의 '실행 취소' 줄과 맨 끝의 '자' 줄은 차례를 바꾸지 않는다 (도구 줄은 1번부터)
+                val f = from - 1
+                val t = to - 1
+                if (f !in order.indices || t !in order.indices) return@OptionCategory
+                order.add(t, order.removeAt(f))
                 tools.setToolOrder(order)
             },
         )
@@ -3406,7 +3419,7 @@ class ViewerActivity : AppCompatActivity() {
             ),
         )
         OptionsDialog(this, listOf(convenience, top, bottom)) {
-            prefs.edit().remove("topOrder").remove("hiddenActions").remove("hiddenTools").remove("showRuler").remove("topIconSize").remove("toolIconSize").putBoolean("scribbleErase", true).putBoolean("palmErase", true).apply()
+            prefs.edit().remove("topOrder").remove("hiddenActions").remove("hiddenTools").remove("showRuler").remove("showToolUndo").remove("topIconSize").remove("toolIconSize").putBoolean("scribbleErase", true).putBoolean("palmErase", true).apply()
             docView.scribbleErase = true
             docView.palmErase = true
             for (p in panes) {
@@ -3422,6 +3435,7 @@ class ViewerActivity : AppCompatActivity() {
             applyActionVisibility()
             tools.applyToolVisibility()
             tools.applyRulerVisibility()
+            tools.applyUndoVisibility()
             applyTopIconSize()
             tools.applyToolIconSize()
         }.show(start)

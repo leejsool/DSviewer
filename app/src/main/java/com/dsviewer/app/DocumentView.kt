@@ -2762,8 +2762,17 @@ class DocumentView @JvmOverloads constructor(
         // (형광펜은 글씨를 덮고 있어 가까이 있다고 부스러기를 살려 두면 안 되므로 이웃에서 뺀다)
         val others = list.filter { it !in cutSet && !it.isBox && it.tape == null && it.fill == null && it.note == null && it.tool != Tool.HIGHLIGHTER }
         val stray = strayPieces(cuts.flatMap { it.third }, others, density / scale)
-        for ((k, s, rest) in cuts) {
-            val keep = if (stray.isEmpty()) rest else rest.filter { it !in stray }
+        val keeps = cuts.map { (_, _, rest) -> if (stray.isEmpty()) rest else rest.filter { it !in stray } }
+        // 점만 한 긁기는 아래 필기 하나를 거의 덮어 지울 때만 지운다 (선 위·꼭짓점에 점을 비벼 찍은 것은 그대로 점으로 남긴다)
+        val targets = cuts.mapIndexed { i, (_, s, _) ->
+            val len = s.length()
+            val left = keeps[i].sumOf { it.length().toDouble() }.toFloat()
+            (if (len > 0f) 1f - left / len else 1f) to ScribbleRegion.span(s)
+        }
+        if (!region.worthErasing(targets)) return false
+        for ((i, cut) in cuts.withIndex()) {
+            val (k, s, _) = cut
+            val keep = keeps[i]
             list.removeAt(k)
             list.addAll(k, keep)
             gone.add(page to s)

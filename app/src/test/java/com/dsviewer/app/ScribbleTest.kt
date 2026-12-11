@@ -1,6 +1,7 @@
 package com.dsviewer.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -96,6 +97,54 @@ class ScribbleTest {
         assertNull(ScribbleRegion.detect(withWidth(blob, 4f), 1f))
         // 같은 굵은 펜이라도 굵기보다 훨씬 넓게 긁으면 긁기
         assertNotNull(ScribbleRegion.detect(withWidth(scribble(160f, 8, 5f, 18f, 12f), 4f), 1f))
+    }
+
+    /** (cx, cy)에서 폭 [w]로 [passes]번 비벼 찍은 점의 자취 (오갈 때마다 [down]씩 내려감) */
+    private fun rubPts(cx: Float, cy: Float, w: Float, passes: Int, down: Float = 1f): List<Pair<Float, Float>> =
+        (0 until passes).flatMap { p ->
+            val y = cy - passes * down / 2 + p * down
+            if (p % 2 == 0) listOf(cx - w / 2 to y, cx + w / 2 to y) else listOf(cx + w / 2 to y, cx - w / 2 to y)
+        }
+
+    /** 긁은 자리에 닿은 필기마다 (지워지는 비율, 크기): DocumentView.eraseScribbled가 넘기는 것과 같게 */
+    private fun targets(region: ScribbleRegion, vararg under: Stroke) = under.mapNotNull { s ->
+        val rest = s.cutWhere(0.75f) { x, y -> region.contains(x, y, s.halfWidth) } ?: return@mapNotNull null
+        val len = s.length()
+        (1f - rest.sumOf { it.length().toDouble() }.toFloat() / len) to ScribbleRegion.span(s)
+    }
+
+    @Test
+    fun dotThenLineThenDotIsNotScribble() {
+        // 점을 비벼 찍고, 떼지 않은 채 선분을 긋고, 끝에 다시 점: 앞의 점만 보면 긁기 같지만 길게 그은 선이 있다
+        val rubA = rubPts(50f, 50f, 18f, 6)
+        val rubB = rubPts(250f, 80f, 18f, 6)
+        assertNull(ScribbleRegion.detect(stroke(rubA + rubB), 1f))
+        assertNull(ScribbleRegion.detect(stroke(rubA + listOf(250f to 80f)), 1f))
+        // 점만 비벼 찍은 것은 (모양만으로는) 작은 긁기로 남는다: 지울지는 아래 필기를 보고 정한다
+        assertTrue(ScribbleRegion.detect(stroke(rubA), 1f)!!.small)
+    }
+
+    @Test
+    fun dotRubbedOnLineDoesNotEraseIt() {
+        // 선 위·두 선이 만나는 곳에 점을 비벼 찍으면 선을 여러 번 가로지르지만, 선은 작은 토막만 지워진다
+        val dot = ScribbleRegion.detect(stroke(rubPts(100f, 100f, 18f, 8)), 1f)!!
+        val line = stroke(listOf(0f to 100f, 300f to 100f))
+        val cross = stroke(listOf(100f to 0f, 100f to 250f))
+        assertEquals(3, crossings(stroke(rubPts(100f, 100f, 18f, 8)), cross, 3))
+        assertFalse(dot.worthErasing(targets(dot, line, cross)))
+        // 찍어 둔 점 위에 다시 비벼 찍은 것: 아래 점이 긁은 범위만 해서 지우지 않는다
+        val oldDot = stroke(rubPts(101f, 99f, 12f, 6))
+        assertFalse(dot.worthErasing(targets(dot, oldDot)))
+        // 작게 긁어도 그보다 훨씬 작은 티끌 점은 지운다
+        val speck = stroke(listOf(98f to 100f, 102f to 101f))
+        assertTrue(dot.worthErasing(targets(dot, line, speck)))
+    }
+
+    @Test
+    fun bigScribbleStillErasesPartOfLongLine() {
+        val region = ScribbleRegion.detect(scribble(160f, 8, 5f, 18f, 12f), 1f)!!
+        assertFalse(region.small)
+        assertTrue(region.worthErasing(targets(region, stroke(listOf(-300f to 30f, 500f to 30f)))))
     }
 
     @Test

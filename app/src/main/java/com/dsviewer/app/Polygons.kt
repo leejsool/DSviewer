@@ -13,7 +13,7 @@ import kotlin.math.sqrt
 /**
  * 보정 펜 삼각형·사각형: ShapeFit.polygon이 찾은 꼭짓점에 종류별 조건(같은 변, 직각, 평행 …)을 맞춘다.
  * 입력·출력 좌표는 페이지 좌표 [x0,y0,x1,y1,...]. 출력은 첫 꼭짓점을 끝에 한 번 더 넣은 닫힌 꺾은선.
- * 변이 수평·수직에 가까우면(6° 안) 도형을 살짝 돌려 딱 맞춘다.
+ * 변이 수평·수직에 가까우면(6° 안, 직사각형·정사각형은 12° 안) 도형을 살짝 돌려 딱 맞춘다.
  */
 object Polygons {
 
@@ -28,16 +28,18 @@ object Polygons {
 
     private fun dir(a: Double) = P(cos(a), sin(a))
     private const val SNAP = 6.0 * PI / 180
+    /** 직사각형·정사각형은 가로·세로로 반듯하게 그리려는 때가 대부분이라 더 넓게 맞춘다 (일부러 기울인 것은 보통 15°를 넘는다) */
+    internal const val RECT_SNAP = 12.0 * PI / 180
 
     private fun toPoints(v: DoubleArray) = List(v.size / 2) { P(v[it * 2], v[it * 2 + 1]) }
 
     private fun centroid(ps: List<P>) = P(ps.sumOf { it.x } / ps.size, ps.sumOf { it.y } / ps.size)
 
-    /** 각도를 가장 가까운 90°의 배수로 옮기는 데 필요한 회전 (6° 밖이면 0) */
-    private fun snapDelta(angle: Double): Double {
+    /** 각도를 가장 가까운 90°의 배수로 옮기는 데 필요한 회전 ([tol] 밖이면 0) */
+    private fun snapDelta(angle: Double, tol: Double = SNAP): Double {
         val unit = PI / 2
         val d = (angle / unit).roundToInt() * unit - angle
-        return if (abs(d) <= SNAP) d else 0.0
+        return if (abs(d) <= tol) d else 0.0
     }
 
     private fun rotate(ps: List<P>, c: P, d: Double): List<P> {
@@ -46,12 +48,12 @@ object Polygons {
         return ps.map { val q = it - c; P(c.x + q.x * cs - q.y * sn, c.y + q.x * sn + q.y * cs) }
     }
 
-    /** 수평·수직에 가장 가까운 변을 딱 맞추도록 c를 중심으로 돌린다 */
-    private fun snapEdges(ps: List<P>, c: P): List<P> {
+    /** 수평·수직에 가장 가까운 변을 딱 맞추도록 c를 중심으로 돌린다 ([tol] 안일 때만) */
+    private fun snapEdges(ps: List<P>, c: P, tol: Double = SNAP): List<P> {
         var best = 0.0
         var bestAbs = Double.MAX_VALUE
         for (i in ps.indices) {
-            val d = snapDelta((ps[(i + 1) % ps.size] - ps[i]).angle)
+            val d = snapDelta((ps[(i + 1) % ps.size] - ps[i]).angle, tol)
             if (d != 0.0 && abs(d) < bestAbs) { bestAbs = abs(d); best = d }
         }
         return rotate(ps, c, best)
@@ -257,7 +259,7 @@ object Polygons {
     fun quad(kind: ShapeKind, v: DoubleArray): FloatArray {
         val ps = toPoints(v)
         val out = when (kind) {
-            ShapeKind.SQUARE -> regular(ps).let { snapEdges(it, centroid(it)) }
+            ShapeKind.SQUARE -> regular(ps).let { snapEdges(it, centroid(it), RECT_SNAP) }
             ShapeKind.RECTANGLE -> rectangle(ps)
             ShapeKind.RHOMBUS -> rhombus(ps)
             ShapeKind.PARALLELOGRAM -> parallelogram(ps)
@@ -266,7 +268,7 @@ object Polygons {
         return closed(out)
     }
 
-    /** 변 방향의 평균(90° 주기)을 축으로, 꼭짓점들의 평균 거리를 가로·세로 반폭으로 */
+    /** 변 방향의 평균(90° 주기)을 축으로, 꼭짓점들의 평균 거리를 가로·세로 반폭으로. 축이 가로·세로에서 12° 안이면 딱 맞춘다 */
     private fun rectangle(ps: List<P>): List<P> {
         val c = centroid(ps)
         var zr = 0.0; var zi = 0.0
@@ -276,7 +278,7 @@ object Polygons {
             zr += e.len * cos(a); zi += e.len * sin(a)
         }
         var phi = atan2(zi, zr) / 4
-        phi += snapDelta(phi)
+        phi += snapDelta(phi, RECT_SNAP)
         val e1 = dir(phi); val e2 = P(-e1.y, e1.x)
         val a = ps.sumOf { abs((it - c).x * e1.x + (it - c).y * e1.y) } / 4
         val b = ps.sumOf { abs((it - c).x * e2.x + (it - c).y * e2.y) } / 4

@@ -270,14 +270,16 @@ internal class ToolbarController(
 
     /**
      * 도구 버튼들을 저장한 차례로 다시 늘어놓는다. 버튼 사이 여백은 버튼이 아니라 자리에 붙어 있어야 하므로
-     * (맨 앞 칸은 여백 없음) 옮기기 전 자리별 여백을 그대로 다시 준다. 가로·세로 툴바 모두 같다
+     * (맨 앞 칸은 여백 없음) 옮기기 전 자리별 여백을 그대로 다시 준다. 가로·세로 툴바 모두 같다.
+     * 도구 버튼들은 툴바 안에 이어 붙어 있고, 그 앞의 실행 취소 단추·구분선은 자리를 지킨다
      */
     fun applyToolOrder() {
         if (!::toolButtons.isInitialized) return
         val first = toolButtons.getValue(Tool.PEN)
         val box = first.parent as? LinearLayout ?: return
         val buttons = toolNames.map { toolButtons.getValue(it.first) }
-        val slots = (0 until buttons.size).map { box.getChildAt(it) }
+        val base = buttons.minOf { box.indexOfChild(it) }
+        val slots = (0 until buttons.size).map { box.getChildAt(base + it) }
         val margins = slots.map { v -> (v.layoutParams as ViewGroup.MarginLayoutParams).let { intArrayOf(it.leftMargin, it.topMargin, it.rightMargin, it.bottomMargin, it.marginStart, it.marginEnd) } }
         if (slots.zip(buttons).all { (a, b) -> a === b }) return
         for (b in buttons) box.removeView(b)
@@ -287,8 +289,18 @@ internal class ToolbarController(
             lp.setMargins(m[0], m[1], m[2], m[3])
             lp.marginStart = m[4]
             lp.marginEnd = m[5]
-            box.addView(b, i, lp)
+            box.addView(b, base + i, lp)
         }
+    }
+
+    /** 옵션 ▸ 하단 툴바 ▸ '실행 취소' (기본은 보임) */
+    fun undoShown() = prefs.getBoolean("showToolUndo", true)
+
+    /** 하단 툴바 맨 앞의 실행 취소 단추와 그 뒤 구분선을 보이거나 감춘다 */
+    fun applyUndoVisibility() {
+        val v = if (undoShown()) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.toolUndo).visibility = v
+        findViewById<View>(R.id.toolUndoSep).visibility = v
     }
 
     fun hiddenTools(): Set<Tool> =
@@ -1608,6 +1620,7 @@ internal class ToolbarController(
         applyToolVisibility()
         setupRuler()
         applyRulerVisibility()
+        applyUndoVisibility()
     }
 
     /**

@@ -12,6 +12,10 @@ class ScribbleRegion private constructor(
     private val tris: FloatArray,
     private val line: Stroke,
     private val band: Float,
+    /** 긁은 범위(상자 대각선, 쪽 좌표) */
+    val extent: Float,
+    /** 점만 한 긁기: 점을 비벼 찍은 것과 모양으로는 가를 수 없어서 [worthErasing]으로 아래 필기까지 보고 정한다 */
+    val small: Boolean,
 ) {
     /** 긁은 선을 [band]만큼 부풀려 감싼 상자: 왼쪽 · 위 · 오른쪽 · 아래 */
     private val left: Float
@@ -48,9 +52,26 @@ class ScribbleRegion private constructor(
         return false
     }
 
+    /**
+     * 이 긁기로 정말 지울지. [targets]는 긁은 자리에 닿은 필기마다 (지워지는 길이의 비율, 그 필기의 크기(상자 대각선)).
+     * 큰 긁기는 늘 지운다. 점만 한 긁기는 아래 필기 하나를 반 넘게 지우고 그 필기가 긁은 범위보다 넉넉히 작을 때만 지운다:
+     * 선·도형 위나 꼭짓점에 점을 비벼 찍으면 긴 선을 몇 번 가로질러 긁기처럼 보이지만 지워지는 것은 선의 작은 토막뿐이고,
+     * 찍어 둔 점 위에 다시 비벼 찍으면 아래 점이 긁은 범위만 하다. 작은 점·티끌을 긁어 지우면 긁은 범위가 그보다 넓다
+     */
+    fun worthErasing(targets: List<Pair<Float, Float>>): Boolean =
+        !small || targets.any { (frac, size) -> frac >= MOSTLY_ERASED && size <= TARGET_RATIO * extent }
+
     companion object {
         /** 적어도 이만큼 오가야 긁기로 본다 */
         private const val MIN_PASSES = 4
+        /** 한 번이라도 오간 길이의 가운데값보다 이만큼 넘게 길게 그었으면 (점을 찍고 이어서 선을 그은 것) 긁기가 아니다 */
+        private const val LONG_PASS = 3f
+        /** 긁은 범위가 이보다 작으면(dp, 또는 펜 굵기의 배수) 점만 한 긁기 */
+        private const val SMALL_EXTENT_DP = 28f
+        private const val SMALL_EXTENT_WIDTHS = 12f
+        /** 점만 한 긁기로 지우려면: 아래 필기가 이만큼 넘게 지워지고, 그 크기가 긁은 범위의 이만큼 안이어야 */
+        private const val MOSTLY_ERASED = 0.5f
+        private const val TARGET_RATIO = 0.6f
         /** 한 번 오갈 때 옆으로 밀려 가는 거리가 오간 길이의 이만큼보다 크면 글자('m' 같은)일 수 있어 왕복이 더 많아야 한다 */
         private const val MAX_DRIFT = 0.1f
         private const val MIN_PASSES_DRIFTING = 7
@@ -124,6 +145,14 @@ class ScribbleRegion private constructor(
             // 점은 펜 굵기의 몇 배를 넘지 못하므로 크기를 펜 굵기와도 견준다
             val medianChord = chords.sorted()[n / 2]
             if (medianChord < max(MIN_CHORD_DP * unit, MIN_CHORD_WIDTHS * st.width)) return null
+            // 점을 찍고 떼지 않은 채 선분을 긋고 (다시 점을 찍은) 획: 점에서 비빈 부분만 보면 긁기 같지만 따로 길게 그은 부분이 있다.
+            // 긁기는 처음부터 끝까지 비슷한 폭으로 오가므로, 처음 한 번·중간·마지막 되돌아온 뒤 어디서든 훨씬 길게 그었으면 긁기가 아니다
+            var longest = chords.max()
+            val lastTurn = turns.last()
+            for (i in lastTurn + 1 until st.count) {
+                longest = max(longest, hypot(st.x(i) - st.x(lastTurn), st.y(i) - st.y(lastTurn)))
+            }
+            if (longest > LONG_PASS * medianChord) return null
             // 오가는 방향과 수직으로 한 번 오갈 때마다 얼마나 옆으로 밀려 가나: 긁기는 같은 자리를 빽빽이 오가지만
             // 영문 'm'·'w'처럼 위아래로 오르내리며 옆으로 나아가는 글자는 한 번 오갈 때마다 꽤 밀려 간다.
             // 많이 밀려 가는데 왕복이 적으면 (글자 하나) 긁기가 아니다
@@ -149,7 +178,8 @@ class ScribbleRegion private constructor(
                 l = minOf(l, st.x(i)); r = maxOf(r, st.x(i))
                 t = minOf(t, st.y(i)); b = maxOf(b, st.y(i))
             }
-            if (hypot(r - l, b - t) < max(MIN_EXTENT_DP * unit, MIN_EXTENT_WIDTHS * st.width)) return null
+            val extent = hypot(r - l, b - t)
+            if (extent < max(MIN_EXTENT_DP * unit, MIN_EXTENT_WIDTHS * st.width)) return null
             // 긁기는 거의 같은 자리를 비슷한 길이로 정반대로 오간다. 이어진 두 번이 그런지 센다
             // (한 획으로 이어 쓴 글자 'ㅗㅇ'·동그라미 치기는 방향·길이가 들쭉날쭉하다)
             var good = 0
@@ -167,7 +197,19 @@ class ScribbleRegion private constructor(
                     tris[k * 6 + j * 2 + 1] = st.y(pts[k + j])
                 }
             }
-            return ScribbleRegion(tris, st, st.halfWidth + 1.5f * unit)
+            val small = extent < max(SMALL_EXTENT_DP * unit, SMALL_EXTENT_WIDTHS * st.width)
+            return ScribbleRegion(tris, st, st.halfWidth + 1.5f * unit, extent, small)
+        }
+
+        /** 획이 차지하는 상자의 대각선 */
+        fun span(s: Stroke): Float {
+            if (s.count == 0) return 0f
+            var l = s.x(0); var r = l; var t = s.y(0); var b = t
+            for (i in 1 until s.count) {
+                l = minOf(l, s.x(i)); r = maxOf(r, s.x(i))
+                t = minOf(t, s.y(i)); b = maxOf(b, s.y(i))
+            }
+            return hypot(r - l, b - t)
         }
 
         private fun inTriangle(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float, cx: Float, cy: Float): Boolean {

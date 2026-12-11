@@ -223,6 +223,66 @@ class ShapeRecognizerTest {
         assertEquals("사각형", recognize(polygon(vs))?.label)
     }
 
+    /** [vs]를 (cx, cy) 둘레로 [deg]° 돌린 꼭짓점들 */
+    private fun turned(vs: List<Pair<Double, Double>>, deg: Double, cx: Double = 250.0, cy: Double = 200.0) = vs.map { (x, y) ->
+        val a = deg * PI / 180
+        (cx + (x - cx) * cos(a) - (y - cy) * sin(a)) to (cy + (x - cx) * sin(a) + (y - cy) * cos(a))
+    }
+
+    /** 맞춘 사각형의 네 변이 모두 가로·세로인가 */
+    private fun level(r: ShapeRecognizer.Result): Boolean {
+        val c = r.fitted.curves.single()
+        return (0 until c.size / 2 - 1).all { i ->
+            val dx = abs(c[i * 2 + 2] - c[i * 2]); val dy = abs(c[i * 2 + 3] - c[i * 2 + 1])
+            minOf(dx, dy) <= 0.01f
+        }
+    }
+
+    @Test fun 손으로_그린_직사각형은_가로세로로_반듯하게() {
+        val rect = listOf(100.0 to 100.0, 400.0 to 100.0, 400.0 to 300.0, 100.0 to 300.0)
+        val square = listOf(150.0 to 100.0, 350.0 to 100.0, 350.0 to 300.0, 150.0 to 300.0)
+        val shapes = listOf(
+            listOf(100.0 to 100.0, 330.0 to 108.0, 322.0 to 260.0, 96.0 to 252.0),    // 조금씩 기운 변
+            listOf(100.0 to 100.0, 300.0 to 132.0, 318.0 to 290.0, 96.0 to 262.0),    // 변마다 다른 쪽으로 기울어 각이 106°까지
+            listOf(100.0 to 100.0, 260.0 to 98.0, 262.0 to 262.0, 98.0 to 260.0),     // 정사각형
+        ) + listOf(-10.0, -7.0, 5.0, 9.0).flatMap { listOf(turned(rect, it), turned(square, it)) }  // 통째로 10°까지 기운 것
+        for (vs in shapes) for (s in vs.indices) {
+            val rotated = vs.drop(s) + vs.take(s)
+            val st = polygon(rotated, 1.5)
+            val r = recognize(st)
+            assertEquals("인식 $rotated", "사각형", r?.label)
+            assertEquals("가로·세로로 반듯해야 함 $rotated → ${corners(r!!)}", true, level(r))
+            // 시작점은 그대로 한 꼭짓점
+            assertHasCorner(corners(r), st.x(0).toDouble(), st.y(0).toDouble(), 0.01)
+        }
+    }
+
+    @Test fun 반듯하게_맞춘_직사각형은_그린_꼭짓점_가까이에() {
+        val vs = listOf(100.0 to 100.0, 300.0 to 132.0, 318.0 to 290.0, 96.0 to 262.0)
+        val cs = corners(recognize(polygon(vs, 1.0))!!)
+        // 시작점(100, 100)이 왼쪽 위, 나머지 셋은 그린 꼭짓점들 둘레의 가로·세로 자리
+        assertHasCorner(cs, 100.0, 100.0, 0.01)
+        val right = cs.maxOf { it.first }; val bottom = cs.maxOf { it.second }
+        assertEquals(309.0, right.toDouble(), 20.0)
+        assertEquals(276.0, bottom.toDouble(), 20.0)
+    }
+
+    @Test fun 일부러_기울여_그린_직사각형은_기운_채로() {
+        val rect = listOf(100.0 to 100.0, 400.0 to 100.0, 400.0 to 260.0, 100.0 to 260.0)
+        for (deg in listOf(18.0, -20.0)) {
+            val r = recognize(polygon(turned(rect, deg), 1.0))
+            assertEquals("사각형", r?.label)
+            assertEquals("${deg}° 기운 직사각형이 반듯해짐", false, level(r!!))
+        }
+    }
+
+    @Test fun 기운_사다리꼴은_직사각형이_되지_않는다() {
+        // 다리가 20° 넘게 기운 사다리꼴: 가로·세로에 가깝지 않아 그대로 (일반 사각형)
+        val r = recognize(polygon(listOf(160.0 to 100.0, 340.0 to 100.0, 420.0 to 280.0, 80.0 to 280.0), 1.0))
+        assertEquals("사각형", r?.label)
+        assertEquals(false, level(r!!))
+    }
+
     private fun pentagramPts(cx: Double, cy: Double, r: Double, rot: Double): List<Pair<Double, Double>> =
         (0..5).map { i ->
             val a = rot + 4 * PI * (i % 5) / 5

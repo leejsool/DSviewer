@@ -54,6 +54,9 @@ internal object ShapeRecognizer {
      * 도형 전체를 그냥 옮기면 정확히 그린 다른 꼭짓점들이 같이 밀리므로, 시작점을 기준으로 도형을 돌리고 키우는 것(닮음 변환)으로
      * 나머지 꼭짓점이 그린 자리([Result.drawn])에 최소제곱으로 가장 가깝게 오도록 한다. 닮음 변환이라 직각·같은 변·평행 같은
      * 도형의 조건은 그대로다. 닮음 변환으로 맞출 수 없거나 시작점이 변 가운데쯤이면 도형을 옮겨서라도 시작점이 도형 위에 오게 한다.
+     * 사각형에 가로·세로로 딱 맞춘 변이 있으면 돌리지 않는다 (그린 꼭짓점에 맞추느라 다시 삐뚤어지지 않게): 크기만 맞추고,
+     * 네 변이 모두 가로·세로인 직사각형은 가로·세로 길이를 따로 맞춘다 (정사각형은 같이).
+     * 삼각형은 예전처럼 돌려서라도 그린 꼭짓점에 맞춘다 (모서리를 벗어나 시작해도 다른 꼭짓점이 그린 자리에 남게).
      */
     private fun anchored(r: Result?, sx: Double, sy: Double, diag: Double): Result? {
         val drawn = r?.drawn ?: return r  // 별은 꼭지를 위로 세워 맞춘 자리를 지킨다 (그린 꼭짓점을 따로 두지 않는다)
@@ -95,22 +98,40 @@ internal object ShapeRecognizer {
         }
         // S 기준 w = Σ conj(a)·b / Σ|a|² (a: 도형의 꼭짓점, b: 그린 꼭짓점의 시작점 기준 위치) → S + w·a
         var wr = 0.0; var wi = 0.0; var den = 0.0
+        // 가로·세로 따로: kx = Σ ax·bx / Σ ax², ky = Σ ay·by / Σ ay²
+        var xx = 0.0; var xd = 0.0; var yy = 0.0; var yd = 0.0
         for (i in 0 until m) {
             if (i == pin) continue
             val ax = c[i * 2] - c[pin * 2].toDouble(); val ay = c[i * 2 + 1] - c[pin * 2 + 1].toDouble()
             val bx = drawn[match[i] * 2] - sx; val by = drawn[match[i] * 2 + 1] - sy
             wr += ax * bx + ay * by; wi += ax * by - ay * bx; den += ax * ax + ay * ay
+            xx += ax * bx; xd += ax * ax; yy += ay * by; yd += ay * ay
         }
+        val pinned = { shifted(sx - c[pin * 2], sy - c[pin * 2 + 1]) }
         // 맞출 수 없으면 (꼭짓점이 겹쳐 있거나, 너무 많이 키우고 줄여야 하면) 꼭짓점만 시작점으로 옮긴다
-        if (den < 1e-9) return shifted(sx - c[pin * 2], sy - c[pin * 2 + 1])
+        if (den < 1e-9) return pinned()
         wr /= den; wi /= den
-        val scale = hypot(wr, wi)
-        if (scale < 0.75 || scale > 1.33) return shifted(sx - c[pin * 2], sy - c[pin * 2 + 1])
+        val level = (0 until m).map { axisEdge(c, it) }
+        val sameSides = (1 until m).all { abs(edge(it, (it + 1) % m) - edge(0, 1)) <= edge(0, 1) * 1e-3 }
+        // 가로·세로 배율 (kx, ky)와 돌림 rot: 닮음 변환이면 wr, wi 그대로
+        val kx: Double; val ky: Double; val rot: Double
+        when {
+            m == 4 && level.all { it } && !sameSides -> {
+                if (xd < 1e-9 || yd < 1e-9) return pinned()
+                kx = xx / xd; ky = yy / yd; rot = 0.0
+            }
+            m == 4 && level.any { it } -> { kx = wr; ky = wr; rot = 0.0 }
+            else -> { kx = wr; ky = wr; rot = wi }
+        }
+        // 돌리지 않을 때 배율이 음수면 뒤집힌 것: 맞추지 않는다
+        if (rot == 0.0 && (kx <= 0 || ky <= 0)) return pinned()
+        val ok = 0.75..1.33
+        if (hypot(kx, rot) !in ok || hypot(ky, rot) !in ok) return pinned()
         val out = FloatArray(c.size)
         for (i in 0..m) {
             val ax = c[i * 2] - c[pin * 2].toDouble(); val ay = c[i * 2 + 1] - c[pin * 2 + 1].toDouble()
-            out[i * 2] = (sx + wr * ax - wi * ay).toFloat()
-            out[i * 2 + 1] = (sy + wi * ax + wr * ay).toFloat()
+            out[i * 2] = (sx + kx * ax - rot * ay).toFloat()
+            out[i * 2 + 1] = (sy + rot * ax + ky * ay).toFloat()
         }
         return Result(r.label, Fitted(listOf(out)), drawn)
     }
@@ -268,15 +289,51 @@ internal object ShapeRecognizer {
         return if (fits(p.first, p.second, curve, diag)) Result("삼각형", Fitted(listOf(curve)), v) else null
     }
 
+    /**
+     * 사각형: 네 각이 직각에 가깝거나, 네 변이 저마다 가로·세로에 가까우면(번갈아, 10° 안) 직사각형·정사각형으로 본다.
+     * 손으로 가로·세로 직사각형을 그리면 변마다 조금씩 다른 쪽으로 기울어 각이 90°에서 꽤 벗어나기도 해서다.
+     * 그렇게 본 직사각형이 그린 것과 맞지 않으면 일반 사각형으로
+     */
     private fun quad(p: Pair<DoubleArray, DoubleArray>, diag: Double): Result? {
         val v = ShapeFit.polygon(p, 4) ?: return null
         val right = (0..3).all { abs(angleAt(v, it) - 90 * DEG) < 12 * DEG }
-        val kind = if (!right) ShapeKind.QUADRILATERAL else {
+        val kinds = if (!right && !nearlyLevel(v)) listOf(ShapeKind.QUADRILATERAL) else {
             val s = (0..3).map { side(v, it) }
-            if (s.max() / s.min() < 1.15) ShapeKind.SQUARE else ShapeKind.RECTANGLE
+            val rect = if (s.max() / s.min() < 1.15) ShapeKind.SQUARE else ShapeKind.RECTANGLE
+            if (right) listOf(rect) else listOf(rect, ShapeKind.QUADRILATERAL)
         }
-        val curve = Polygons.quad(kind, v)
-        return if (fits(p.first, p.second, curve, diag)) Result("사각형", Fitted(listOf(curve)), v) else null
+        for (kind in kinds) {
+            val curve = Polygons.quad(kind, v)
+            if (fits(p.first, p.second, curve, diag)) return Result("사각형", Fitted(listOf(curve)), v)
+        }
+        return null
+    }
+
+    /** 네 변이 번갈아 가로·세로에서 저마다 [LEVEL_TOL] 안인가 */
+    private fun nearlyLevel(v: DoubleArray): Boolean {
+        var firstHorizontal = false
+        for (i in 0..3) {
+            val j = (i + 1) % 4
+            val a = abs(atan2(v[j * 2 + 1] - v[i * 2 + 1], v[j * 2] - v[i * 2]))  // 0 ~ 180°
+            val horizontal = when {
+                min(a, PI - a) <= LEVEL_TOL -> true
+                abs(a - PI / 2) <= LEVEL_TOL -> false
+                else -> return false
+            }
+            if (i == 0) firstHorizontal = horizontal
+            else if (horizontal != (if (i % 2 == 0) firstHorizontal else !firstHorizontal)) return false
+        }
+        return true
+    }
+
+    private const val LEVEL_TOL = 10 * DEG
+
+    /** 꼭짓점 [i]에서 [i]+1로 가는 변이 가로나 세로로 딱 맞춰져 있는가 ([c]는 닫힌 꺾은선) */
+    private fun axisEdge(c: FloatArray, i: Int): Boolean {
+        val ex = abs(c[i * 2 + 2] - c[i * 2]).toDouble()
+        val ey = abs(c[i * 2 + 3] - c[i * 2 + 1]).toDouble()
+        val l = hypot(ex, ey)
+        return l > 1e-9 && min(ex, ey) <= l * 1e-4
     }
 
     // ---------------- 별 ----------------
