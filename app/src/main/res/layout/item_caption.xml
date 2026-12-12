@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 최근 파일을 날짜로 묶은 작은 제목: 오늘 · 어제 · 이번 주 … -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:accessibilityHeading="true"
+    android:fontFamily="sans-serif-medium"
+    android:paddingStart="20dp"
+    android:paddingTop="18dp"
+    android:paddingEnd="20dp"
+    android:paddingBottom="4dp"
+    android:textColor="@color/browse_sub"
+    android:textSize="14sp"
+    android:textStyle="bold" />

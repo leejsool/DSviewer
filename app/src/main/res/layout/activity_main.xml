@@ -4,7 +4,7 @@
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/tab_frame"
+    android:background="@color/browse_frame"
     android:orientation="vertical">
 
     <!-- 뷰어의 ＋로 띄웠을 때(새 탭): 맨 위에 뷰어와 같은 문서 탭 줄을 그리고 맨 뒤 '새 탭'을 고른 채로 둔다.
@@ -23,40 +23,42 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="@color/tab_frame"
+        android:background="@color/browse_frame"
         android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
+        android:layout_height="60dp"
+        android:minHeight="60dp"
         app:logo="@drawable/logo_school"
         app:logoDescription="학교 로고"
-        app:titleTextColor="@color/active_stroke"
+        app:titleTextAppearance="@style/TextAppearance.DSViewer.BrowseTitle"
+        app:titleTextColor="@color/browse_ink"
+        app:subtitleTextColor="@color/browse_sub"
         app:title="@string/app_name" />
 
-    <!-- 탐색기 탭: 최근 파일 / 즐겨찾기 / 모든 문서 / 폴더 (MainActivity에서 채움) -->
+    <!-- 탐색기 탭: 최근 파일 / 즐겨찾기 / 모든 문서 / 폴더 (MainActivity에서 채움). 고른 탭은 아래 목록 바탕과 이어진다 -->
     <com.dsviewer.app.ChromeTabBar
         android:id="@+id/tabs"
         android:layout_width="match_parent"
         android:layout_height="46dp"
-        android:paddingStart="10dp"
-        android:paddingEnd="10dp" />
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp" />
 
     <!-- 파일 목록과 태그 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="@color/doc_bg"
+        android:background="@color/browse_surface"
         android:orientation="vertical">
 
-    <!-- 목록 줄: (폴더·즐겨찾기 탭) 위로 가기와 현재 위치, 새 폴더, 정렬, 목록/큰 아이콘 -->
+    <!-- 목록 줄: 왼쪽은 태그(최근 파일·모든 문서 탭, 넓은 화면)나 위로 가기와 현재 위치(폴더·즐겨찾기 탭), 오른쪽은 새 폴더 · 형식 · 정렬 · 보기 -->
     <LinearLayout
         android:id="@+id/pathBar"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:background="?attr/colorSurfaceContainer"
+        android:layout_height="56dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="4dp"
@@ -68,13 +70,18 @@
             android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="위 폴더"
-            android:src="@drawable/ic_up" />
+            android:src="@drawable/browse_up" />
+
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1">
 
         <HorizontalScrollView
             android:id="@+id/pathScroll"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:layout_gravity="center_vertical"
             android:scrollbars="none">
 
             <LinearLayout
@@ -90,7 +97,8 @@
                     android:paddingStart="12dp"
                     android:paddingEnd="16dp"
                     android:singleLine="true"
-                    android:textAppearance="?attr/textAppearanceBodyMedium" />
+                    android:textAppearance="?attr/textAppearanceBodyMedium"
+                    android:textColor="@color/browse_sub" />
 
                 <!-- 폴더·즐겨찾기 탭: 지금 들어간 폴더와 그 위 폴더들을 폴더 그림과 이름으로 (MainActivity.renderPath) -->
                 <LinearLayout
@@ -105,6 +113,45 @@
             </LinearLayout>
         </HorizontalScrollView>
 
+        <!-- 넓은 화면의 최근 파일·모든 문서 탭: 태그를 따로 한 줄 쓰지 않고 여기에 (MainActivity.renderTags) -->
+        <LinearLayout
+            android:id="@+id/inlineTags"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <HorizontalScrollView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:fadingEdgeLength="28dp"
+                android:requiresFadingEdge="horizontal"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/inlineTagRow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="4dp" />
+            </HorizontalScrollView>
+
+            <ImageButton
+                android:id="@+id/inlineTagClear"
+                android:layout_width="44dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="고른 태그 모두 풀기"
+                android:src="@drawable/ic_close"
+                android:tooltipText="고른 태그 모두 풀기"
+                android:visibility="gone" />
+        </LinearLayout>
+        </FrameLayout>
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/newFolderButton"
             style="?attr/materialIconButtonStyle"
@@ -113,8 +160,8 @@
             android:contentDescription="새 폴더"
             android:tooltipText="새 폴더"
             android:visibility="gone"
-            app:icon="@drawable/ic_folder_add"
-            app:iconTint="?attr/colorOnSurfaceVariant" />
+            app:icon="@drawable/browse_folder_add"
+            app:iconTint="@color/browse_ink" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/filterButton"
@@ -123,8 +170,8 @@
             android:layout_height="48dp"
             android:contentDescription="보여 줄 형식"
             android:tooltipText="보여 줄 형식"
-            app:icon="@drawable/ic_filter"
-            app:iconTint="?attr/colorOnSurfaceVariant" />
+            app:icon="@drawable/browse_filter"
+            app:iconTint="@color/browse_ink" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/sortButton"
@@ -133,10 +180,11 @@
             android:layout_height="48dp"
             android:paddingHorizontal="10dp"
             android:textAppearance="?attr/textAppearanceLabelLarge"
-            android:textColor="?attr/colorOnSurface"
-            app:icon="@drawable/ic_sort"
+            android:textColor="@color/browse_ink"
+            app:icon="@drawable/browse_sort"
             app:iconPadding="6dp"
-            app:iconTint="?attr/colorOnSurfaceVariant" />
+            app:iconSize="22dp"
+            app:iconTint="@color/browse_ink" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/viewButton"
@@ -144,16 +192,15 @@
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:layout_marginEnd="4dp"
-            app:icon="@drawable/ic_grid_view"
-            app:iconTint="?attr/colorOnSurfaceVariant" />
+            app:icon="@drawable/browse_view_grid"
+            app:iconTint="@color/browse_ink" />
     </LinearLayout>
 
-    <!-- 추천 태그 줄 (최근 파일·즐겨찾기 탭): 자주 나오는 제목 낱말을 # 태그로. 누르면 그 낱말이 든 문서만 (MainActivity.renderTags) -->
+    <!-- 추천 태그 줄 (즐겨찾기·폴더 탭과 휴대폰): 자주 나오는 제목 낱말. 누르면 그 낱말이 든 문서가 위로 (MainActivity.renderTags) -->
     <LinearLayout
         android:id="@+id/tagBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorSurfaceContainer"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone">
@@ -170,7 +217,7 @@
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
+                android:paddingHorizontal="16dp"
                 android:paddingBottom="8dp" />
         </HorizontalScrollView>
 
@@ -192,8 +239,8 @@
     <LinearLayout
         android:id="@+id/selectBar"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:background="?attr/colorSecondaryContainer"
+        android:layout_height="56dp"
+        android:background="@color/browse_chip_on"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="4dp"

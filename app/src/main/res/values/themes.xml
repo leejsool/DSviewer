@@ -95,4 +95,9 @@
         <item name="android:textSize">11sp</item>
         <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
     </style>
+
+    <!-- 문서 고르는 화면의 앱 이름 -->
+    <style name="TextAppearance.DSViewer.BrowseTitle" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
 </resources>

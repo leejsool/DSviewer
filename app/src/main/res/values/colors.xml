@@ -11,4 +11,15 @@
     <color name="palette_blue">#2565DE</color>
     <color name="palette_surface">#EDF4FF</color>
     <color name="palette_tab">#1A3C74</color>
+
+    <!-- 문서 고르는 화면(MainActivity)만의 색. 뷰어와 따로 둔다 -->
+    <color name="browse_frame">#E6EDF7</color>
+    <color name="browse_surface">#FBFCFE</color>
+    <color name="browse_ink">#1F2733</color>
+    <color name="browse_sub">#5A6678</color>
+    <color name="browse_accent">#2F6DB5</color>
+    <color name="browse_chip">#EAF0F8</color>
+    <color name="browse_chip_on">#CFE0F6</color>
+    <color name="browse_line">#E4EAF3</color>
+    <color name="browse_star_off">#8391A5</color>
 </resources>

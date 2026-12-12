@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 목록으로 보기의 한 줄: 작은 썸네일 · 이름 · 날짜 · 형식 · 즐겨찾기 별 -->
+<!-- 목록으로 보기의 한 줄: 작은 썸네일 · 이름(아래에 형식과 폴더) · 날짜 · 크기 · 즐겨찾기 별. 줄 사이 선은 MainActivity.RowDecoration -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginHorizontal="10dp"
-    android:layout_marginVertical="3dp"
+    android:layout_marginHorizontal="4dp"
     android:background="@drawable/bg_item_select"
+    android:baselineAligned="false"
     android:foreground="?attr/selectableItemBackground"
     android:gravity="center_vertical"
-    android:minHeight="64dp"
+    android:minHeight="62dp"
     android:orientation="horizontal"
     android:paddingHorizontal="12dp"
-    android:paddingVertical="6dp">
+    android:paddingVertical="5dp">
 
     <!-- 폴더 머리글 아래 줄의 가지선 자리 (선은 MainActivity.TreeDecoration이 그린다) -->
     <View
@@ -19,8 +19,8 @@
         android:layout_width="36dp"
         android:layout_height="match_parent"
         android:layout_marginStart="-4dp"
-        android:layout_marginTop="-6dp"
-        android:layout_marginBottom="-6dp"
+        android:layout_marginTop="-5dp"
+        android:layout_marginBottom="-5dp"
         android:importantForAccessibility="no"
         android:visibility="gone" />
 
@@ -52,6 +52,7 @@
         android:importantForAccessibility="no" />
 
     <LinearLayout
+        android:id="@+id/texts"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="14dp"
@@ -60,46 +61,76 @@
 
         <TextView
             android:id="@+id/name"
-            android:fontFamily="sans-serif-medium"
-            android:textColor="@color/ink_primary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="middle"
+            android:fontFamily="sans-serif-medium"
             android:singleLine="true"
-            android:textAppearance="?attr/textAppearanceBodyLarge" />
+            android:textAppearance="?attr/textAppearanceBodyLarge"
+            android:textColor="@color/browse_ink" />
 
-        <TextView
-            android:id="@+id/date"
-            android:textColor="@color/ink_secondary"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:ellipsize="start"
-            android:singleLine="true"
-            android:textAppearance="?attr/textAppearanceBodySmall" />
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/badge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:fontFamily="sans-serif-medium"
+                android:singleLine="true"
+                android:textColor="@color/browse_sub"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/date"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="middle"
+                android:singleLine="true"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:textColor="@color/browse_sub"
+                android:textSize="13sp" />
+        </LinearLayout>
     </LinearLayout>
 
+    <!-- 넓은 줄에서만: 날짜와 크기를 오른쪽에 맞춰 (좁으면 이름 아래 글에 함께 쓴다) -->
     <TextView
-        android:id="@+id/badge"
+        android:id="@+id/rowDate"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="6dp"
-        android:background="@drawable/bg_badge"
-        android:paddingHorizontal="4dp"
-        android:paddingVertical="2dp"
-        android:textColor="@android:color/white"
-        android:textSize="11sp"
-        android:textStyle="bold"
+        android:layout_marginStart="16dp"
+        android:fontFeatureSettings="tnum"
+        android:singleLine="true"
+        android:textAppearance="?attr/textAppearanceBodyMedium"
+        android:textColor="@color/browse_sub"
         android:visibility="gone" />
 
-    <!-- 즐겨찾기 별표 (최근 파일 탭). 이름·날짜가 더 보이게 좌우 폭은 좁게, 누르는 높이는 그대로 -->
+    <TextView
+        android:id="@+id/rowSize"
+        android:layout_width="64dp"
+        android:layout_height="wrap_content"
+        android:fontFeatureSettings="tnum"
+        android:gravity="end"
+        android:singleLine="true"
+        android:textAppearance="?attr/textAppearanceBodyMedium"
+        android:textColor="@color/browse_sub"
+        android:visibility="gone" />
+
+    <!-- 즐겨찾기 별표 -->
     <ImageButton
         android:id="@+id/star"
-        android:layout_width="34dp"
+        android:layout_width="44dp"
         android:layout_height="48dp"
-        android:layout_marginEnd="-6dp"
-        android:layout_marginStart="2dp"
+        android:layout_marginStart="4dp"
+        android:layout_marginEnd="-10dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="즐겨찾기"
-        android:src="@drawable/ic_star_border"
+        android:src="@drawable/browse_star_off"
         android:visibility="gone" />
 </LinearLayout>

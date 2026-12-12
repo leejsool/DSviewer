@@ -43,9 +43,14 @@ import kotlin.math.roundToInt
 object Thumbs {
     /** 썸네일의 긴 변 (px) */
     const val SIZE = 480
+    /** 최근 파일 맨 위에 크게 보이는 썸네일의 긴 변 (px) */
+    const val LARGE = 800
 
     /** [page]쪽 (0부터) 썸네일. [custom]이 있으면 그 그림 (앱 저장소 thumbs 폴더의 파일 이름) */
-    data class Source(val uri: Uri, val name: String, val page: Int = 0, val custom: String? = null)
+    data class Source(val uri: Uri, val name: String, val page: Int = 0, val custom: String? = null, val size: Int = SIZE) {
+        /** 같은 썸네일을 크게 (바꾼 그림은 저장해 둔 크기 그대로라 달라지지 않는다) */
+        fun large() = if (custom != null) this else copy(size = LARGE)
+    }
 
     private val mem = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 10).toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
@@ -73,7 +78,7 @@ object Thumbs {
             return@withContext b
         }
         val stamp = stamp(app, src.uri) ?: return@withContext null
-        val key = "$stamp|p${src.page}"
+        val key = "$stamp|p${src.page}" + if (src.size == SIZE) "" else "|${src.size}"
         mem.get(key)?.let { remember(src, key, it); return@withContext it }
         synchronized(failed) { if (key in failed) return@withContext null }
         val disk = File(cacheDir(app), md5(key) + ".jpg")
@@ -81,7 +86,7 @@ object Thumbs {
             BitmapFactory.decodeFile(disk.path)?.let { remember(src, key, it); return@withContext it }
         }
         val b = try {
-            render(app, src.uri, src.name, src.page)
+            render(app, src.uri, src.name, src.page, src.size)
         } catch (e: OutOfMemoryError) {
             null
         } catch (e: Exception) {
@@ -127,16 +132,16 @@ object Thumbs {
     }
 
     /** 문서의 [page]쪽을 그린다. content:// 문서는 잠깐 앱 캐시로 복사 */
-    private suspend fun render(ctx: Context, uri: Uri, name: String, page: Int): Bitmap? {
+    private suspend fun render(ctx: Context, uri: Uri, name: String, page: Int, size: Int): Bitmap? {
         val local = uri.scheme == "file"
         val file = if (local) File(uri.path!!) else FileUtil.copyToCache(ctx, uri, name)
         try {
             val type = FileUtil.detect(name, null, file)
             return when (type) {
-                DocType.PDF -> renderPdf(file, page, withInk = true)
-                DocType.IMAGE -> renderImage(file)
+                DocType.PDF -> renderPdf(file, page, withInk = true, size = size)
+                DocType.IMAGE -> renderImage(file, size)
                 DocType.UNKNOWN -> null
-                else -> heavy.withLock { renderConverted(ctx, file, type, name, page) }
+                else -> heavy.withLock { renderConverted(ctx, file, type, name, page, size) }
             }
         } finally {
             if (!local) file.delete()
@@ -144,11 +149,11 @@ object Thumbs {
     }
 
     /** 한글·워드·파워포인트·글: 앞쪽만 PDF로 바꿔 그린다 */
-    private fun renderConverted(ctx: Context, file: File, type: DocType, name: String, page: Int): Bitmap? {
+    private fun renderConverted(ctx: Context, file: File, type: DocType, name: String, page: Int, size: Int): Bitmap? {
         var out: File? = null
         try {
             out = DocConvert.toPdf(ctx, file, type, name, maxPages = page + 1, prefix = "thumb")
-            return renderPdf(out, page, withInk = type == DocType.TXT)
+            return renderPdf(out, page, withInk = type == DocType.TXT, size = size)
         } catch (e: Exception) {
             // 한글이 저장해 둔 미리보기 그림이라도
             return if (type.isHangul) runCatching { hwpPreview(file, type) }.getOrNull() else null
@@ -158,11 +163,11 @@ object Thumbs {
     }
 
     /** 그림: 긴 변을 썸네일 크기로 줄여 읽는다 */
-    private fun renderImage(file: File): Bitmap? {
+    private fun renderImage(file: File, size: Int): Bitmap? {
         val src = android.graphics.ImageDecoder.createSource(file)
         return android.graphics.ImageDecoder.decodeBitmap(src) { d, info, _ ->
             d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
-            val k = SIZE.toFloat() / maxOf(info.size.width, info.size.height)
+            val k = size.toFloat() / maxOf(info.size.width, info.size.height)
             if (k < 1f) d.setTargetSize((info.size.width * k).roundToInt().coerceAtLeast(1), (info.size.height * k).roundToInt().coerceAtLeast(1))
         }
     }
@@ -258,11 +263,13 @@ object Thumbs {
 
 /**
  * 썸네일 칸: 그림은 칸 안에 비율을 지켜 가운데에 (가는 테두리와 그림자), 없으면 빈 종이 모양 위에 [placeholder],
- * [folder]가 있으면 폴더 그림. [ratio] > 0이면 높이 = 너비 × ratio
+ * [folder]가 있으면 폴더 그림. [ratio] > 0이면 높이 = 너비 × ratio. [fill]이면 칸을 종이로 꽉 채우고 쪽의 윗부분을 너비에 맞춰 보인다
  */
 class ThumbView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
     var ratio = 0f
         set(v) { field = v; requestLayout() }
+    var fill = false
+        set(v) { field = v; invalidate() }
     var bitmap: Bitmap? = null
         set(v) { field = v; invalidate() }
     var placeholder: Drawable? = null
@@ -300,6 +307,7 @@ class ThumbView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
             f.draw(c)
             return
         }
+        if (fill) return drawFilled(c, l, t, w, h)
         val b = bitmap
         // 그림이 없으면 A4 세로 비율의 빈 종이
         val bw = b?.width?.toFloat() ?: 1f
@@ -320,6 +328,35 @@ class ThumbView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
                 p.setBounds(cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2)
                 p.draw(c)
             }
+        }
+        c.drawRoundRect(r, rad, rad, edge)
+    }
+
+    private val sheet = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val toSheet = Matrix()
+
+    /** 쪽 윗부분을 칸 너비에 맞춰 둥근 종이에. 슬라이드처럼 납작해 칸이 남으면 위아래 가운데에 둔다 */
+    private fun drawFilled(c: Canvas, l: Float, t: Float, w: Float, h: Float) {
+        val rad = 7 * density
+        val b = bitmap
+        r.set(l + density / 2, t + density / 2, l + w - density / 2, t + h - 2 * density)
+        c.drawRoundRect(r.left, r.top + 1.5f * density, r.right, r.bottom + 1.5f * density, rad, rad, shadow)
+        c.drawRoundRect(r, rad, rad, paper)
+        if (b != null && b.width > 0) {
+            val k = r.width() / b.width
+            val dh = b.height * k
+            val top = r.top + maxOf(0f, (r.height() - dh) / 2)
+            toSheet.setScale(k, k)
+            toSheet.postTranslate(r.left, top)
+            sheet.shader = android.graphics.BitmapShader(b, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP).apply { setLocalMatrix(toSheet) }
+            if (dh >= r.height()) c.drawRoundRect(r, rad, rad, sheet)
+            else c.drawRect(r.left, top, r.right, top + dh, sheet)
+            sheet.shader = null
+        } else placeholder?.let { p ->
+            val s = (min(w, h) * 0.3f).roundToInt()
+            val cx = r.centerX().roundToInt(); val cy = r.centerY().roundToInt()
+            p.setBounds(cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2)
+            p.draw(c)
         }
         c.drawRoundRect(r, rad, rad, edge)
     }

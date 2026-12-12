@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="horizontal"
-    android:layout_marginHorizontal="10dp"
+    android:layout_marginHorizontal="4dp"
     android:paddingStart="8dp"
     android:paddingTop="10dp"
     android:paddingEnd="12dp"
@@ -35,13 +35,15 @@
             android:ellipsize="end"
             android:maxWidth="260dp"
             android:singleLine="true"
-            android:textAppearance="?attr/textAppearanceTitleMedium" />
+            android:textAppearance="?attr/textAppearanceTitleMedium"
+            android:textColor="@color/browse_ink" />
 
         <TextView
             android:id="@+id/groupCount"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:textAppearance="?attr/textAppearanceBodySmall" />
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="@color/browse_sub" />
     </LinearLayout>
 </LinearLayout>

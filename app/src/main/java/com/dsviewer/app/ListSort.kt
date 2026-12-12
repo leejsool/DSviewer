@@ -106,6 +106,16 @@ internal object ListSort {
         return if (q.isEmpty()) rows else rows.filter { f.title(it).contains(q, ignoreCase = true) }
     }
 
+    /** 최근 파일 맨 위에 크게 보일 문서 수: 한 칸이 200dp 안팎이 되게 (세운 태블릿 4개, 휴대폰 2개). 아직 너비를 모르면 4 */
+    fun shelfCount(listWidthDp: Float): Int = if (listWidthDp <= 0f) 4 else (listWidthDp / 195f).toInt().coerceIn(2, 6)
+
+    /** 크게 보는 칸 [shelf]개와 목록 [cols]칸을 한 격자에 놓을 때의 격자 칸 수 (최소공배수) */
+    fun sharedSpan(shelf: Int, cols: Int): Int {
+        var n = maxOf(shelf, cols)
+        while (n % shelf != 0 || n % cols != 0) n++
+        return n
+    }
+
     /**
      * 목록 칸 수. 1줄 보기는 한 칸, 2줄 보기는 두 칸.
      * 큰 썸네일로 볼 때는 가로 [listWidthPx]를 140dp 칸으로 나눈 수(최소 2), 아직 너비를 모르면(0 이하) 3
@@ -128,11 +138,11 @@ internal object ListSort {
 
 /** 탐색기 ⋮ ▸ 옵션 ▸ 목록 표시: 문서 종류를 어떻게 보일지 (예전 버전은 [BOTH]) */
 enum class ExtShow(val label: String, val hint: String) {
-    ICON("아이콘 표시", "이름 오른쪽의 ‘PDF’ 같은 종류 표시만 두고, 이름에서는 확장자를 뺍니다. (Summer.pdf → Summer)"),
+    ICON("아이콘 표시", "이름 아래의 ‘PDF’ 같은 종류 표시만 두고, 이름에서는 확장자를 뺍니다. (Summer.pdf → Summer)"),
     EXT("확장자 표시", "종류 표시 없이 이름에 확장자를 붙여 보입니다. (Summer.pdf)"),
     BOTH("모두 표시", "종류 표시도 두고 이름에도 확장자를 붙입니다.");
 
-    /** 이름 오른쪽에 종류 표시를 둘지 */
+    /** 이름 아래에 종류 표시를 둘지 */
     val badge get() = this != EXT
 
     companion object {
@@ -141,9 +151,9 @@ enum class ExtShow(val label: String, val hint: String) {
 }
 
 /** 탐색기 ⋮ ▸ 옵션 ▸ 목록 표시: 날짜를 어디까지 보일지 */
-enum class DateShow(val label: String, val pattern: String) {
-    DATE("연월일까지", "yyyy.MM.dd"),
-    DATETIME("시간까지", "yyyy.MM.dd HH:mm");
+enum class DateShow(val label: String, val withTime: Boolean) {
+    DATE("날짜만", false),
+    DATETIME("시간까지", true);
 
     companion object {
         fun of(name: String?) = entries.firstOrNull { it.name == name } ?: DATETIME

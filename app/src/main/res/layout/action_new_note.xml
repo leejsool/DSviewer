@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 머리 줄의 '새 노트' 단추 (menu/main의 action_new_note). 휴대폰에서는 ＋만 보인다 (MainActivity.setupMenu) -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="wrap_content"
+    android:layout_height="match_parent"
+    android:paddingHorizontal="6dp">
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/newNoteButton"
+        style="@style/Widget.Material3.Button.UnelevatedButton"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_gravity="center_vertical"
+        android:contentDescription="새 노트"
+        android:insetTop="3dp"
+        android:insetBottom="3dp"
+        android:minWidth="0dp"
+        android:paddingStart="14dp"
+        android:paddingEnd="18dp"
+        android:text="새 노트"
+        android:textColor="@color/browse_accent"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        app:backgroundTint="@color/browse_surface"
+        app:icon="@drawable/browse_plus"
+        app:iconPadding="6dp"
+        app:iconSize="20dp"
+        app:iconTint="@color/browse_accent"
+        app:rippleColor="@color/browse_chip_on" />
+</FrameLayout>

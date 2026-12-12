@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.drawable.GradientDrawable
 import android.animation.ValueAnimator
 import android.os.Handler
@@ -34,7 +35,7 @@ private const val MARQUEE_MIN_SCROLL_MS = 800f
 private const val MARQUEE_BACK_MS = 300f
 
 /**
- * 문서와 탐색기에서 함께 쓰는 탭 막대. 선택한 탭은 둥근 하늘색 바탕으로 구분한다.
+ * 문서와 탐색기에서 함께 쓰는 탭 막대. 뷰어의 문서 탭은 둥근 카드로, 탐색기 탭([joined])은 아래 목록 바탕과 한 장으로 이어진 모양으로 고른 탭을 구분한다.
  * 탭이 많으면 탭 너비가 줄어들고, 최소 너비보다 좁아지면 옆으로 밀린다. ＋ 버튼은 늘 탭 바로 오른쪽.
  * 폭이 좁은 화면(휴대폰 세로 등)에서는 탭을 작게 그리고, 고른 탭에만 × 단추를 둔다 (크롬처럼).
  * 탭을 길게 눌렀다가 그대로 옆으로 끌면 순서를 바꾼다.
@@ -80,9 +81,13 @@ class ChromeTabBar @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
     var fixedTail = 0
 
     private val documentTabs = id == R.id.docTabs || id == R.id.openTabs
-    private val activeFill = if (documentTabs) Color.WHITE else ctx.getColor(R.color.active_fill)
-    private val textActive = ctx.getColor(if (documentTabs) R.color.palette_tab else R.color.active_stroke)
-    private val textInactive = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant)
+    /** 탐색기 탭: 고른 탭이 아래 목록과 이어지고, 아이콘과 이름을 탭 가운데에 둔다 */
+    private val joined = !documentTabs
+    private val activeFill = if (documentTabs) Color.WHITE else ctx.getColor(R.color.browse_surface)
+    private val textActive = ctx.getColor(if (documentTabs) R.color.palette_tab else R.color.browse_ink)
+    private val textInactive = if (joined) ctx.getColor(R.color.browse_sub)
+        else MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant)
+    private val iconActive = ctx.getColor(R.color.browse_accent)
     private val dividerColor = ctx.getColor(R.color.soft_line)
 
     init {
@@ -395,7 +400,10 @@ class ChromeTabBar @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
         var divider = false
         private var small = false
 
-        private val radius = px(11f).toFloat()
+        private val radius = px(if (joined) 13f else 11f).toFloat()
+        /** 탐색기 탭: 고른 탭의 아래쪽이 바깥으로 휘는 부분과 그 모양 */
+        private val foot = px(10f).toFloat()
+        private val joinedShape = Path()
         private val icon = ImageView(context)
         private val title = MarqueeText(context)
         private val unsaved = ImageView(context)
@@ -436,7 +444,10 @@ class ChromeTabBar @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
             addView(icon, LayoutParams(px(16f), px(16f)))
             title.setSingleLine()
             title.ellipsize = android.text.TextUtils.TruncateAt.END
-            addView(title, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (joined) {
+                gravity = Gravity.CENTER
+                addView(title, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            } else addView(title, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             // 이름이 자리보다 길면 (고른 탭만) 저절로 흘러 보인다
             title.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateMarquee() }
             unsaved.setImageResource(R.drawable.ic_unsaved)
@@ -493,7 +504,11 @@ class ChromeTabBar @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
                 val inset = px(4f)
                 icon.setPadding(inset, inset, inset, inset)
             } else icon.setPadding(0, 0, 0, 0)
-            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (!joined) 13f else if (c) 14f else 15.5f)
+            if (joined) (icon.layoutParams as LayoutParams).apply {
+                width = px(if (c) 17f else 20f); height = width
+                marginEnd = px(if (c) 5f else 8f)
+            }
             if (closable) {
                 // × 그림은 왼쪽 문서 아이콘과 같은 크기, 좌우 여백도 아이콘처럼 좁게 (누르는 자리는 위아래로 넉넉히)
                 val glyph = if (c) 14f else 16f
@@ -566,6 +581,7 @@ class ChromeTabBar @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
             // 고른 탭 제목은 굵은 글꼴로 (기기 글꼴에 굵은 자형이 있으면 그것을 쓴다)
             title.typeface = if (active) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
             isSelected = active
+            if (joined) icon.imageTintList = ColorStateList.valueOf(if (active) iconActive else textInactive)
             title.post { updateMarquee() }
         }
 
@@ -622,7 +638,29 @@ class ChromeTabBar @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
             super.onDetachedFromWindow()
         }
 
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (!joined) return
+            val wf = w.toFloat(); val hf = h.toFloat()
+            joinedShape.reset()
+            joinedShape.moveTo(0f, hf)
+            joinedShape.quadTo(foot, hf, foot, hf - foot)
+            joinedShape.lineTo(foot, radius)
+            joinedShape.quadTo(foot, 0f, foot + radius, 0f)
+            joinedShape.lineTo(wf - foot - radius, 0f)
+            joinedShape.quadTo(wf - foot, 0f, wf - foot, radius)
+            joinedShape.lineTo(wf - foot, hf - foot)
+            joinedShape.quadTo(wf - foot, hf, wf, hf)
+            joinedShape.close()
+        }
+
         override fun onDraw(canvas: Canvas) {
+            if (joined) {
+                if (!active && !isPressed) return
+                fill.color = if (active) activeFill else ColorUtils.setAlphaComponent(activeFill, 130)
+                canvas.drawPath(joinedShape, fill)
+                return
+            }
             if (active || isPressed) {
                 fill.color = if (active) activeFill else ColorUtils.setAlphaComponent(activeFill, 150)
                 val x = px(2f).toFloat()

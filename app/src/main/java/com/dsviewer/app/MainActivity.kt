@@ -30,6 +30,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SearchView
 import androidx.recyclerview.widget.ItemTouchHelper
@@ -37,6 +38,7 @@ import androidx.core.view.MenuCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -61,16 +63,17 @@ class MainActivity : AppCompatActivity() {
     private val updater by lazy { Updater(this) }
 
     private enum class Tab(val label: String, val icon: Int) {
-        RECENT("최근 파일", R.drawable.ic_history),
-        FAVORITE("즐겨찾기", R.drawable.ic_star),
-        ALL("모든 문서", R.drawable.ic_doc),
-        FOLDER("폴더", R.drawable.ic_folder),
+        RECENT("최근 파일", R.drawable.browse_recent),
+        FAVORITE("즐겨찾기", R.drawable.browse_star),
+        ALL("모든 문서", R.drawable.browse_doc),
+        FOLDER("폴더", R.drawable.browse_folder),
     }
-    /** HEADER: 태그로 모아 볼 때 문서들 위에 붙는 폴더 머리글 */
-    private enum class Kind { FOLDER, DRIVE, DOC, HEADER }
+    /** HEADER: 태그로 모아 볼 때 문서들 위에 붙는 폴더 머리글, CAPTION: 최근 파일을 날짜로 묶은 작은 제목 */
+    private enum class Kind { FOLDER, DRIVE, DOC, HEADER, CAPTION }
 
     private class Row(
         val title: String,
+        /** 이름 아래 글 (날짜와 크기는 [date]·[sizeText]에 따로) */
         val sub: String,
         val kind: Kind,
         val onClick: () -> Unit,
@@ -84,6 +87,9 @@ class MainActivity : AppCompatActivity() {
         val folder: Drawable? = null,
         /** 큰 아이콘으로 볼 때 이름 아래에 쓸 짧은 설명 */
         val short: String = sub,
+        /** 넓은 줄에서는 오른쪽에 맞춰 쓰고, 좁은 줄에서는 [sub] 앞에 붙이는 날짜와 크기 */
+        val date: String = "",
+        val sizeText: String = "",
         // 정렬용
         val opened: Long = 0,
         val modified: Long = 0,
@@ -103,6 +109,8 @@ class MainActivity : AppCompatActivity() {
         var indent = 0
         /** 태그를 골랐을 때 태그에 안 맞는 문서: 흐리게 보인다 */
         var dim = false
+        /** 최근 파일 맨 위에 크게 보이는 문서 */
+        var shelf = false
         val isFolder get() = kind == Kind.FOLDER || kind == Kind.DRIVE
         /** 선택 모드에서 쓰는 열쇠 */
         val key get() = docUri ?: vfolder?.let { "vf:${it.id}" }
@@ -131,6 +139,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tagBar: View
     private lateinit var tagClear: View
     private lateinit var tagRow: LinearLayout
+    /** 목록 줄 왼쪽에 두는 태그 (최근 파일·모든 문서 탭, 넓은 화면). 그 밖에는 [tagBar]에 한 줄로 */
+    private lateinit var inlineTags: View
+    private lateinit var inlineTagRow: LinearLayout
+    private lateinit var inlineTagClear: View
     private lateinit var selectCount: TextView
     private lateinit var selectAll: MaterialButton
     private lateinit var actionBar: View
@@ -155,8 +167,9 @@ class MainActivity : AppCompatActivity() {
     private val scrollStates = HashMap<String, Parcelable?>()
     private var pendingScroll: Parcelable? = null
     private var pickMode = false
-    /** 즐겨찾기 탭의 현재 폴더 (null = 즐겨찾기 맨 위) */
-    private var favDir: String? = null
+    private val place by viewModels<BrowsePlace>()
+    /** 즐겨찾기 탭의 현재 폴더 (null = 즐겨찾기 맨 위). 앱을 새로 켜면 늘 맨 위에서 시작한다 */
+    private val favDir get() = place.favDir
     /** 목록 보기 방식 (1줄 · 2줄 · 큰 썸네일). 세로 화면과 가로 화면에서 따로 기억한다 */
     private var listView = ListView.ONE
     /** 큰 썸네일로 보기 */
@@ -227,6 +240,10 @@ class MainActivity : AppCompatActivity() {
         tagClear = findViewById(R.id.tagClear)
         tagClear.setOnClickListener { clearTags() }
         tagRow = findViewById(R.id.tagRow)
+        inlineTags = findViewById(R.id.inlineTags)
+        inlineTagRow = findViewById(R.id.inlineTagRow)
+        inlineTagClear = findViewById(R.id.inlineTagClear)
+        inlineTagClear.setOnClickListener { clearTags() }
         selectCount = findViewById(R.id.selectCount)
         selectAll = findViewById(R.id.selectAll)
         actionBar = findViewById(R.id.actionBar)
@@ -235,13 +252,17 @@ class MainActivity : AppCompatActivity() {
         setupSelection()
 
         list.adapter = adapter
+        list.addItemDecoration(RowDecoration())
         list.addItemDecoration(TreeDecoration())
         listView = ListView.of(prefs.getString(listViewKey(), null), prefs.getBoolean("grid", false), isLandscape())
         extShow = ExtShow.of(prefs.getString(KEY_EXT_SHOW, null))
         applyViewMode()
         list.addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ ->
             // 레이아웃 도중에 바꾸면 무시될 수 있어 다음 차례에
-            if (r - l != or - ol) list.post { (list.layoutManager as? GridLayoutManager)?.spanCount = spanCount() }
+            if (r - l != or - ol) list.post {
+                // 너비가 달라지면 크게 보일 문서 수도 달라진다
+                if (shelfCols != shelfCols()) applyFilter() else syncSpans()
+            }
         }
         upButton.setOnClickListener { goUp() }
         newFolderButton.setOnClickListener { editFolder(null, favDir) }
@@ -252,15 +273,13 @@ class MainActivity : AppCompatActivity() {
         setupMenu()
         reorder.attachToRecyclerView(list)
 
-        favDir = prefs.getString("favDir", null)
+        // 예전 버전이 적어 둔 즐겨찾기 폴더 자리는 이제 쓰지 않는다
+        if (prefs.contains("favDir")) prefs.edit().remove("favDir").apply()
         dir = prefs.getString("dir", null)?.let(::File)?.takeIf { it.isDirectory }
         val defaultTab = if (Recents.list(this).isEmpty()) Tab.ALL else Tab.RECENT
         tab = prefs.getString("tabName", null)?.let { n -> Tab.entries.firstOrNull { it.name == n } } ?: defaultTab
-        val gray = com.google.android.material.color.MaterialColors.getColor(
-            tabs, com.google.android.material.R.attr.colorOnSurfaceVariant
-        )
-        tabs.maxTabWidthDp = 180f
-        for (t in Tab.entries) tabs.addTab(t.label, t.icon, if (t == Tab.FAVORITE) null else gray)
+        tabs.maxTabWidthDp = 158f
+        for (t in Tab.entries) tabs.addTab(t.label, t.icon)
         tabs.select(tab.ordinal)
         tabs.listener = object : ChromeTabBar.Listener {
             override fun onTabSelected(index: Int) {
@@ -321,6 +340,17 @@ class MainActivity : AppCompatActivity() {
         // ⋮ 메뉴 안의 항목(다른 위치에서 열기 · 옵션 · 앱 정보)에도 아이콘을 보인다
         @android.annotation.SuppressLint("RestrictedApi")
         (toolbar.menu as? androidx.appcompat.view.menu.MenuBuilder)?.setOptionalIconsVisible(true)
+        toolbar.overflowIcon = getDrawable(R.drawable.browse_more)
+        toolbar.menu.findItem(R.id.action_new_note).actionView?.findViewById<MaterialButton>(R.id.newNoteButton)?.apply {
+            setOnClickListener { newNote() }
+            // 휴대폰처럼 좁으면 ＋만
+            if (resources.configuration.screenWidthDp < 600) {
+                text = null
+                iconPadding = 0
+                setPadding(dp(14), 0, dp(14), 0)
+                tooltipText = "새 노트"
+            }
+        }
         searchItem = toolbar.menu.findItem(R.id.action_search)
         (searchItem.actionView as SearchView).apply {
             queryHint = "파일 이름"
@@ -469,15 +499,49 @@ class MainActivity : AppCompatActivity() {
             tab == Tab.FOLDER -> dir?.let { folderLinks(it) } ?: emptyList()
             else -> emptyList()
         }
-        adapter.submit(withChain(shown, links))
+        shelfCols = shelfCols()
+        adapter.submit(if (tab == Tab.RECENT) byDate(shown) else withChain(shown, links))
+        syncSpans()
         // 안내 글은 폴더 머리글들 아래에 뜬다
         emptyText.setPadding(dp(32), dp(32 + CHAIN_ROW_DP * links.size), dp(32), dp(32))
         emptyText.text = if (q.isEmpty()) emptyMsg else "'$q' 이름의 문서가 없습니다."
         emptyText.isVisible = shown.isEmpty() && !progress.isVisible && !permCard.isVisible
     }
 
+    // ================= 최근 파일: 큰 썸네일과 날짜 묶음 =================
+
+    /** 지금 목록을 그린 때의 [shelfCols] 값 (너비가 달라져 다시 그려야 하는지 보려고) */
+    private var shelfCols = 4
+
+    /** 크게 보일 문서 수. 화면 너비에 맞춘다 */
+    private fun shelfCols(): Int {
+        val w = list.width - list.paddingLeft - list.paddingRight
+        return ListSort.shelfCount(if (w > 0) w / resources.displayMetrics.density else resources.configuration.screenWidthDp.toFloat())
+    }
+
+    /**
+     * 최근 파일: 방금 본 문서 몇 개는 맨 위에 크게, 나머지는 날짜로 묶어 작은 제목을 붙인다.
+     * 큰 썸네일로 볼 때, 찾거나 태그를 고른 동안, 날짜가 아닌 기준으로 정렬했을 때는 목록 그대로.
+     * 크게 보이는 것은 최근에 연 것부터 볼 때만 (그래야 맨 위 문서가 방금 본 문서다)
+     */
+    private fun byDate(docs: List<Row>): List<Row> {
+        docs.forEach { it.shelf = false }
+        val key = sortKey()
+        val byDay = key == SortKey.OPENED || key == SortKey.MODIFIED
+        if (grid || !byDay || query.isNotBlank() || tagFilters.isNotEmpty()) return docs
+        val top = if (key == SortKey.OPENED && sortDesc()) docs.take(shelfCols) else emptyList()
+        top.forEach { it.shelf = true }
+        val out = ArrayList<Row>(top)
+        for ((title, part) in ListDates.sections(docs.drop(top.size), System.currentTimeMillis()) { if (key == SortKey.OPENED) it.opened else it.modified }) {
+            out += Row(title, "", Kind.CAPTION, {})
+            out += part
+        }
+        return out
+    }
+
     // ================= 추천 태그 =================
-    // 최근 파일·즐겨찾기·모든 문서·폴더 탭: 지금 목록(즐겨찾기·폴더는 지금 들어간 폴더)의 문서 제목에 자주 나오는 낱말을 '# 태그'로 보여 준다.
+    // 최근 파일·즐겨찾기·모든 문서·폴더 탭: 지금 목록(즐겨찾기·폴더는 지금 들어간 폴더)의 문서 제목에 자주 나오는 낱말을 태그로 보여 준다.
+    // 넓은 화면의 최근 파일·모든 문서 탭에서는 정렬 단추와 같은 줄에, 폴더 길을 보이는 탭과 휴대폰에서는 그 아래 한 줄에 둔다.
     // 태그는 여러 개 고를 수 있고(누르면 켜고, 다시 누르면 끈다), 고른 태그에 하나라도 맞는 문서가 맨 위로, 맞는 태그가 많은 문서부터 온다.
     // 나머지 문서는 그 아래에서 흐리게 보인다 (없애지는 않는다). 폴더를 옮기면 태그도 바뀐다. 줄 맨 오른쪽 ✕로 고른 태그를 모두 푼다
 
@@ -485,10 +549,16 @@ class MainActivity : AppCompatActivity() {
     private fun renderTags() {
         val tags = TitleTags.extract(baseRows.filter { !it.isFolder }.map { it.title })
         tagFilters.retainAll(tags.toSet())
-        tagBar.isVisible = !selecting && tags.isNotEmpty()
+        val inline = (tab == Tab.RECENT || tab == Tab.ALL) && resources.configuration.screenWidthDp >= 600
+        tagBar.isVisible = !selecting && tags.isNotEmpty() && !inline
+        inlineTags.isVisible = tags.isNotEmpty() && inline
+        pathScroll.isVisible = !inlineTags.isVisible
         tagClear.isVisible = tagFilters.isNotEmpty()
+        inlineTagClear.isVisible = tagFilters.isNotEmpty()
         tagRow.removeAllViews()
-        for (t in tags) tagRow.addView(tagChip(t, t in tagFilters))
+        inlineTagRow.removeAllViews()
+        val row = if (inline) inlineTagRow else tagRow
+        for (t in tags) row.addView(tagChip(t, t in tagFilters))
     }
 
     /** 고른 태그에 맞게 [rows]의 차례와 흐림을 정한다 (태그를 안 골랐으면 정렬한 그대로) */
@@ -508,25 +578,20 @@ class MainActivity : AppCompatActivity() {
     private fun resetTags() {
         tagFilters.clear()
         tagBar.isVisible = false
+        inlineTags.isVisible = false
+        pathText.text = ""
+        pathScroll.isVisible = true
     }
 
     private fun tagChip(tag: String, on: Boolean): View {
-        fun color(attr: Int, fallback: Int) = com.google.android.material.color.MaterialColors.getColor(this, attr, fallback)
         val bg = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = dp(18).toFloat()
-            setColor(
-                if (on) color(com.google.android.material.R.attr.colorSecondaryContainer, Color.LTGRAY)
-                else color(com.google.android.material.R.attr.colorSurface, Color.WHITE)
-            )
-            setStroke(dp(1), color(com.google.android.material.R.attr.colorOutlineVariant, Color.LTGRAY))
+            setColor(getColor(if (on) R.color.browse_chip_on else R.color.browse_chip))
         }
         return TextView(this).apply {
-            text = "# $tag"
+            text = tag
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge)
-            setTextColor(
-                if (on) color(com.google.android.material.R.attr.colorOnSecondaryContainer, Color.BLACK)
-                else color(com.google.android.material.R.attr.colorOnSurface, Color.BLACK)
-            )
+            setTextColor(getColor(if (on) R.color.active_stroke else R.color.browse_ink))
             if (on) setTypeface(typeface, android.graphics.Typeface.BOLD)
             background = bg
             gravity = android.view.Gravity.CENTER
@@ -684,7 +749,7 @@ class MainActivity : AppCompatActivity() {
         val modified = file?.lastModified() ?: 0L
         val shownTime = if (key == SortKey.MODIFIED && file != null) modified else item.time
         val resume = if (item.lastPage > 0) "${item.lastPage + 1}쪽에서 이어 보기" else null
-        val sub = listOfNotNull(date(shownTime), resume, file?.parentFile?.let(::shortPath)).joinToString(" · ")
+        val sub = listOfNotNull(file?.parentFile?.let(::folderOf), resume).joinToString(" · ")
         return Row(
             item.name, sub, Kind.DOC, {
                 unlockThen(item.uri) {
@@ -694,7 +759,8 @@ class MainActivity : AppCompatActivity() {
             },
             star = item.star, onStar = { toggleStar(item) }, docUri = item.uri, locked = item.uri in locked,
             thumb = Thumbs.Source(uri, item.name, item.thumbPage, item.thumbFile),
-            short = date(shownTime), opened = item.time, modified = modified, size = file?.length() ?: 0L,
+            short = listOfNotNull(date(shownTime), if (item.lastPage > 0) "${item.lastPage + 1}쪽" else null).joinToString(" · "),
+            date = date(shownTime), opened = item.time, modified = modified, size = file?.length() ?: 0L,
         )
     }
 
@@ -703,9 +769,7 @@ class MainActivity : AppCompatActivity() {
             e.name, "", Kind.FOLDER, { openDir(e.file) },
             folder = FolderDrawable(FOLDER_COLOR, TapePattern.SOLID), modified = e.time, dir = e.file,
         )
-        // 용량은 옵션 ▸ 목록 표시에서 끌 수 있다
-        val info = if (prefs.getBoolean(KEY_SHOW_SIZE, true)) "${date(e.time)} · ${Formatter.formatShortFileSize(this, e.size)}" else date(e.time)
-        val sub = if (showPath) "${e.file.parentFile?.let(::shortPath) ?: ""} · $info" else info
+        val sub = if (showPath) e.file.parentFile?.let(::folderOf) ?: "" else ""
         val uri = Uri.fromFile(e.file)
         val item = rec[uri.toString()]
         // 모든 문서·폴더 탭에서도 별을 눌러 즐겨찾기를 넣고 뺀다 (목록에 없던 문서는 기록을 새로 만든다)
@@ -723,15 +787,18 @@ class MainActivity : AppCompatActivity() {
             },
             docUri = uri.toString(), locked = uri.toString() in locked,
             thumb = Thumbs.Source(uri, e.name, item?.thumbPage ?: 0, item?.thumbFile),
-            short = date(e.time), opened = item?.time ?: 0L, modified = e.time, size = e.size,
+            short = date(e.time), date = date(e.time),
+            // 용량은 옵션 ▸ 목록 표시에서 끌 수 있다
+            sizeText = if (prefs.getBoolean(KEY_SHOW_SIZE, true)) Formatter.formatShortFileSize(this, e.size) else "",
+            opened = item?.time ?: 0L, modified = e.time, size = e.size,
         )
     }
 
 
-    /** 목록의 날짜 (옵션 ▸ 목록 표시에서 연월일까지 / 시간까지) */
-    private fun date(t: Long) = DateFormat.format(DateShow.of(prefs.getString(KEY_DATE_SHOW, null)).pattern, Date(t)).toString()
+    /** 목록의 날짜 (옵션 ▸ 목록 표시에서 날짜만 / 시간까지) */
+    private fun date(t: Long) = ListDates.short(t, System.currentTimeMillis(), DateShow.of(prefs.getString(KEY_DATE_SHOW, null)).withTime)
 
-    /** 옵션 ▸ 목록 표시 ▸ 문서 종류 (기본은 아이콘 표시: 'PDF' 표시만 두고 이름에서 확장자를 뺀다) */
+    /** 옵션 ▸ 목록 표시 ▸ 문서 종류 (기본은 아이콘 표시: 이름 아래 'PDF' 표시만 두고 이름에서 확장자를 뺀다) */
     private var extShow = ExtShow.ICON
 
     /** /storage/emulated/0/Download/학교 → 내장 메모리/Download/학교 */
@@ -739,6 +806,12 @@ class MainActivity : AppCompatActivity() {
         val root = roots.firstOrNull { f.path == it.file.path || f.path.startsWith(it.file.path + "/") }
             ?: return f.path
         return root.name + f.path.removePrefix(root.file.path)
+    }
+
+    /** 목록 줄에 쓰는 문서의 폴더: 기본 저장소 이름은 빼고 짧게 */
+    private fun folderOf(f: File): String {
+        val root = roots.firstOrNull { f.path == it.file.path || f.path.startsWith(it.file.path + "/") } ?: return f.path
+        return FolderPath.short(f.path, root.file.path, root.name, main = root === roots.first())
     }
 
     private fun pathLabel(d: File?): String {
@@ -952,11 +1025,8 @@ class MainActivity : AppCompatActivity() {
         val all = groupsFor(tab)
         val shown = shownGroups()
         val active = shown.size < all.size
-        val attr = if (active) androidx.appcompat.R.attr.colorPrimary else com.google.android.material.R.attr.colorOnSurfaceVariant
-        filterButton.iconTint = ColorStateList.valueOf(com.google.android.material.color.MaterialColors.getColor(filterButton, attr))
-        filterButton.backgroundTintList = if (active) ColorStateList.valueOf(
-            com.google.android.material.color.MaterialColors.getColor(filterButton, com.google.android.material.R.attr.colorSecondaryContainer)
-        ) else ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)  // null을 주면 Material 버튼이 검정으로 칠한다
+        filterButton.iconTint = ColorStateList.valueOf(getColor(if (active) R.color.active_stroke else R.color.browse_ink))
+        filterButton.backgroundTintList = if (active) ColorStateList.valueOf(getColor(R.color.browse_chip_on)) else ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)  // null을 주면 Material 버튼이 검정으로 칠한다
         val desc = if (active) "보여 줄 형식: ${shown.joinToString(", ") { it.label }}" else "보여 줄 형식: 모두"
         filterButton.contentDescription = desc
         filterButton.tooltipText = desc
@@ -1030,8 +1100,23 @@ class MainActivity : AppCompatActivity() {
     /** 정렬 ▸ 폴더를 파일보다 위로(기본) / 아래로 */
     private fun foldersFirst() = prefs.getBoolean("foldersFirst", true)
 
-    private fun spanCount(): Int =
-        ListSort.spanCount(listView, list.width - list.paddingLeft - list.paddingRight, resources.displayMetrics.density)
+    /** 목록의 격자 칸 수. 큰 썸네일로 볼 때가 아니면 최근 파일의 크게 보는 칸과 목록 칸이 한 격자를 나눠 쓴다 */
+    private fun spanCount(): Int {
+        val cols = ListSort.spanCount(listView, list.width - list.paddingLeft - list.paddingRight, resources.displayMetrics.density)
+        return if (grid) cols else ListSort.sharedSpan(shelfCols, cols)
+    }
+
+    /** 목록 한 줄에 놓는 칸 수 (1줄·2줄 보기) */
+    private val columns get() = if (listView == ListView.TWO) 2 else 1
+
+    private fun syncSpans() {
+        val lm = list.layoutManager as? GridLayoutManager ?: return
+        val n = spanCount()
+        if (lm.spanCount != n) lm.spanCount = n
+    }
+
+    /** 날짜와 크기를 오른쪽에 따로 맞출 만큼 줄이 넓은가 */
+    private val wideRows get() = resources.configuration.screenWidthDp / columns >= WIDE_ROW_DP
 
     private fun isLandscape() = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
@@ -1039,9 +1124,9 @@ class MainActivity : AppCompatActivity() {
     private fun listViewKey() = if (isLandscape()) "listViewLand" else "listViewPort"
 
     private fun ListView.icon() = when (this) {
-        ListView.ONE -> R.drawable.ic_view_list
-        ListView.TWO -> R.drawable.ic_view_list_two
-        ListView.GRID -> R.drawable.ic_grid_view
+        ListView.ONE -> R.drawable.browse_view_one
+        ListView.TWO -> R.drawable.browse_view_two
+        ListView.GRID -> R.drawable.browse_view_grid
     }
 
     /** 보기 단추: 1줄 보기 · 2줄 보기 · 큰 썸네일로 보기 중에서 고른다 (지금 것은 ✓) */
@@ -1057,6 +1142,8 @@ class MainActivity : AppCompatActivity() {
                 listView = v
                 prefs.edit().putString(listViewKey(), v.name).apply()
                 applyViewMode()
+                // 최근 파일은 보기 방식에 따라 큰 썸네일·날짜 제목이 있고 없다
+                applyFilter()
             }
             true
         }
@@ -1069,9 +1156,17 @@ class MainActivity : AppCompatActivity() {
         if (grid) list.setPadding((8 * d).toInt(), (4 * d).toInt(), (8 * d).toInt(), (12 * d).toInt())
         else list.setPadding(0, (4 * d).toInt(), 0, (4 * d).toInt())
         val lm = GridLayoutManager(this, spanCount())
-        // 폴더 머리글은 한 줄을 다 쓴다
+        // 폴더 머리글과 날짜 제목은 한 줄을 다 쓴다
         lm.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-            override fun getSpanSize(position: Int) = if (adapter.items.getOrNull(position)?.kind == Kind.HEADER) lm.spanCount else 1
+            override fun getSpanSize(position: Int): Int {
+                val row = adapter.items.getOrNull(position) ?: return 1
+                return when {
+                    row.kind == Kind.HEADER || row.kind == Kind.CAPTION -> lm.spanCount
+                    grid -> 1
+                    row.shelf -> lm.spanCount / shelfCols
+                    else -> lm.spanCount / columns
+                }.coerceIn(1, lm.spanCount)
+            }
         }
         list.layoutManager = lm
         state?.let { list.layoutManager?.onRestoreInstanceState(it) }
@@ -1138,8 +1233,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setFavDir(id: String?) {
         resetTags()
-        favDir = id
-        prefs.edit().putString("favDir", id).apply()
+        place.favDir = id
     }
 
     private fun updateBack() {
@@ -1247,7 +1341,7 @@ class MainActivity : AppCompatActivity() {
                     prefs.edit().putBoolean(KEY_SHOW_SIZE, on).apply()
                     refresh()
                     true
-                }, "모든 문서·폴더 탭에서 날짜 뒤에 파일 크기(예: 820kB)를 보입니다."),
+                }, "모든 문서·폴더 탭에서 날짜 옆에 파일 크기(예: 820kB)를 보입니다."),
             ),
             choices = listOf(
                 OptionChoice(
@@ -1266,7 +1360,7 @@ class MainActivity : AppCompatActivity() {
                 OptionChoice(
                     "날짜",
                     DateShow.entries.map { it.label },
-                    DateShow.entries.map { "예: " + DateFormat.format(it.pattern, Date()).toString() },
+                    DateShow.entries.map { "예: " + ListDates.short(System.currentTimeMillis() - 5L * 24 * 3600 * 1000, System.currentTimeMillis(), it.withTime) },
                     { DateShow.of(prefs.getString(KEY_DATE_SHOW, null)).ordinal },
                     { i ->
                         prefs.edit().putString(KEY_DATE_SHOW, DateShow.entries[i].name).apply()
@@ -1427,6 +1521,8 @@ class MainActivity : AppCompatActivity() {
         toolbar.navigationIcon = null
         toolbar.setNavigationOnClickListener(null)
         openTabsBar.isVisible = on
+        // 새 탭일 때는 맨 위(상태 표시줄 뒤·문서 탭 줄)를 뷰어의 탭 줄 색으로
+        findViewById<View>(R.id.root).setBackgroundColor(getColor(if (on) R.color.tab_frame else R.color.browse_frame))
         if (on) showOpenTabs()
     }
 
@@ -2508,13 +2604,27 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun getItemCount() = items.size
-        override fun getItemViewType(position: Int) = if (items[position].kind == Kind.HEADER) 2 else if (grid) 1 else 0
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder =
-            if (viewType == 2) HeaderHolder(layoutInflater.inflate(R.layout.item_group, parent, false))
-            else RowHolder(layoutInflater.inflate(if (viewType == 1) R.layout.item_grid else R.layout.item_recent, parent, false), viewType == 1)
+        override fun getItemViewType(position: Int) = when {
+            items[position].kind == Kind.HEADER -> VIEW_HEADER
+            items[position].kind == Kind.CAPTION -> VIEW_CAPTION
+            items[position].shelf -> VIEW_SHELF
+            grid -> VIEW_GRID
+            else -> VIEW_ROW
+        }
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            fun view(layout: Int) = layoutInflater.inflate(layout, parent, false)
+            return when (viewType) {
+                VIEW_HEADER -> HeaderHolder(view(R.layout.item_group))
+                VIEW_CAPTION -> CaptionHolder(view(R.layout.item_caption) as TextView)
+                VIEW_SHELF -> RowHolder(view(R.layout.item_shelf), viewType)
+                VIEW_GRID -> RowHolder(view(R.layout.item_grid), viewType)
+                else -> RowHolder(view(R.layout.item_recent), viewType)
+            }
+        }
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             when (holder) {
                 is HeaderHolder -> holder.bind(items[position])
+                is CaptionHolder -> holder.text.text = items[position].title
                 is RowHolder -> holder.bind(items[position])
             }
         }
@@ -2525,6 +2635,48 @@ class MainActivity : AppCompatActivity() {
         }
         override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
             if (holder is RowHolder) holder.unbind()
+        }
+    }
+
+    /** 날짜 묶음의 작은 제목 */
+    private class CaptionHolder(val text: TextView) : RecyclerView.ViewHolder(text)
+
+    /** 목록 줄 사이의 가는 선과, 크게 보는 칸들의 좌우 여백 (양 끝은 목록 글과 맞추고 칸 너비는 모두 같게) */
+    private inner class RowDecoration : RecyclerView.ItemDecoration() {
+        private val line = android.graphics.Paint().apply {
+            color = getColor(R.color.browse_line)
+            strokeWidth = resources.displayMetrics.density.coerceAtLeast(1f)
+        }
+
+        override fun onDraw(c: android.graphics.Canvas, parent: RecyclerView, state: RecyclerView.State) {
+            if (grid) return
+            val items = adapter.items
+            for (i in 0 until parent.childCount) {
+                val child = parent.getChildAt(i)
+                val texts = child.findViewById<View>(R.id.texts) ?: continue
+                val pos = parent.getChildAdapterPosition(child)
+                if (pos == RecyclerView.NO_POSITION) continue
+                // 바로 아래에 이어지는 줄이 있을 때만 (묶음의 마지막 줄에는 긋지 않는다)
+                val below = pos + columns
+                if (below > items.lastIndex || (pos + 1..below).any { items[it].kind == Kind.CAPTION || items[it].kind == Kind.HEADER }) continue
+                val y = child.bottom + child.translationY - line.strokeWidth / 2
+                c.drawLine(child.left + child.translationX + texts.left, y, child.right + child.translationX - dp(12), y, line)
+            }
+        }
+
+        override fun getItemOffsets(out: android.graphics.Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
+            out.setEmpty()
+            val pos = parent.getChildAdapterPosition(view)
+            if (adapter.items.getOrNull(pos)?.shelf != true) return
+            val lp = view.layoutParams as GridLayoutManager.LayoutParams
+            val n = shelfCols
+            val i = lp.spanIndex / lp.spanSize.coerceAtLeast(1)
+            val edge = dp(SHELF_EDGE_DP)
+            val gap = dp(SHELF_GAP_DP)
+            val slot = (parent.width - parent.paddingLeft - parent.paddingRight) / n
+            val cell = (slot * n - 2 * edge - (n - 1) * gap) / n
+            out.left = edge + i * (cell + gap) - i * slot
+            out.right = slot - out.left - cell
         }
     }
 
@@ -2543,7 +2695,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // 흰색 파일 카드 위에 그려 선택 상태에서도 가지선이 보이도록 한다.
+        // 줄 위에 그려 선택한 줄에서도 가지선이 보이도록 한다.
         override fun onDrawOver(c: android.graphics.Canvas, parent: RecyclerView, state: RecyclerView.State) {
             if (grid) return
             for (i in 0 until parent.childCount) {
@@ -2558,8 +2710,7 @@ class MainActivity : AppCompatActivity() {
                 val y0 = child.top + child.translationY
                 val margins = child.layoutParams as RecyclerView.LayoutParams
                 // 머리글 바로 아래 첫 줄(2줄 보기는 첫 줄의 두 칸 모두)은 머리글 칸 아래 여백(2dp)까지 이어서 그린다
-                val span = (parent.layoutManager as? GridLayoutManager)?.spanCount ?: 1
-                val first = (1..span).any { adapter.items.getOrNull(pos - it)?.kind == Kind.HEADER }
+                val first = (1..columns).any { adapter.items.getOrNull(pos - it)?.kind == Kind.HEADER }
                 val top = y0 - margins.topMargin - if (first) 2 * d else 0f
                 val mid = y0 + child.height / 2f
                 c.drawLine(x, top, x, if (row.tree == 2) mid else y0 + child.height + margins.bottomMargin, paint)
@@ -2587,7 +2738,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private inner class RowHolder(v: View, private val isGrid: Boolean) : RecyclerView.ViewHolder(v) {
+    private inner class RowHolder(v: View, type: Int) : RecyclerView.ViewHolder(v) {
+        /** 1줄·2줄 보기의 줄이 아니라 썸네일 아래에 이름이 오는 칸 */
+        private val isGrid = type != VIEW_ROW
+        /** 최근 파일 맨 위의 크게 보는 칸 */
+        private val isShelf = type == VIEW_SHELF
         private val thumb: ThumbView = v.findViewById(R.id.thumb)
         private val name: TextView = v.findViewById(R.id.name)
         private val sub: TextView = v.findViewById(R.id.date)
@@ -2597,12 +2752,15 @@ class MainActivity : AppCompatActivity() {
         private val drag: ImageView = v.findViewById(R.id.drag)
         /** 목록 보기에서만 있다 (큰 아이콘 보기에는 없음) */
         private val tree: View? = v.findViewById(R.id.tree)
+        private val rowDate: TextView? = v.findViewById(R.id.rowDate)
+        private val rowSize: TextView? = v.findViewById(R.id.rowSize)
         private var job: Job? = null
         private var source: Thumbs.Source? = null
         private val basePad = v.paddingLeft
 
         init {
-            if (isGrid) thumb.ratio = 1.25f
+            if (isGrid) thumb.ratio = if (isShelf) 1.16f else 1.25f
+            thumb.fill = isShelf
             // 손잡이에 손가락을 대면 바로 끌기 시작 (꾹 누를 필요 없이)
             drag.setOnTouchListener { _, e ->
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) reorder.startDrag(this)
@@ -2627,18 +2785,32 @@ class MainActivity : AppCompatActivity() {
             // 태그에 안 맞는 문서는 흐리게
             itemView.alpha = if (r.dim) DIM_ALPHA else 1f
             name.text = if (r.isFolder) r.title else DocNames.shown(r.title, extShow)
-            val s = if (isGrid) r.short else r.sub
+            val wide = !isGrid && wideRows
+            val s = when {
+                isGrid -> r.short
+                wide -> r.sub
+                else -> listOf(r.date, r.sizeText, r.sub).filter { it.isNotEmpty() }.joinToString(" · ")
+            }
             sub.text = s
             sub.isVisible = s.isNotEmpty()
+            rowDate?.isVisible = wide && r.date.isNotEmpty()
+            rowDate?.text = r.date
+            rowSize?.isVisible = wide && r.sizeText.isNotEmpty()
+            rowSize?.text = r.sizeText
             val color = DocColors.of(r.title)
             val ext = DocNames.ext(r.title).uppercase()
             badge.isVisible = !r.isFolder && ext.isNotEmpty() && extShow.badge
             badge.text = ext
-            badge.backgroundTintList = ColorStateList.valueOf(color)
+            // 큰 아이콘 보기는 썸네일 위의 색 딱지, 목록은 이름 아래의 글자. 대부분인 PDF는 차분하게 두고 다른 형식만 색으로
+            if (isGrid && !isShelf) badge.backgroundTintList = ColorStateList.valueOf(color)
+            else badge.setTextColor(
+                if (color == DocColors.PDF) getColor(R.color.browse_sub)
+                else androidx.core.graphics.ColorUtils.blendARGB(color, Color.BLACK, 0.12f)
+            )
             tree?.isVisible = r.tree != 0
             star.isVisible = r.star != null
             if (r.star != null) {
-                star.setImageResource(if (r.star) R.drawable.ic_star else R.drawable.ic_star_border)
+                star.setImageResource(if (r.star) R.drawable.browse_star_on else R.drawable.browse_star_off)
                 star.contentDescription = if (r.star) "즐겨찾기 해제" else "즐겨찾기"
             }
             itemView.setOnClickListener {
@@ -2694,7 +2866,7 @@ class MainActivity : AppCompatActivity() {
 
         private fun bindThumb(r: Row, color: Int) {
             job?.cancel()
-            val src = r.thumb
+            val src = if (isShelf) r.thumb?.large() else r.thumb
             source = src
             thumb.folder = r.folder
             if (src == null) {
@@ -2708,7 +2880,8 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             thumb.placeholder = getDrawable(R.drawable.ic_doc)?.mutate()?.apply { setTint(color) }
-            val cached = Thumbs.peek(src)
+            // 큰 그림을 만드는 동안에는 있던 작은 그림을 먼저
+            val cached = Thumbs.peek(src) ?: if (isShelf) r.thumb?.let(Thumbs::peek) else null
             thumb.bitmap = cached
             job = lifecycleScope.launch {
                 val b = Thumbs.load(this@MainActivity, src)
@@ -2724,6 +2897,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        /** 목록 칸의 종류 */
+        private const val VIEW_ROW = 0
+        private const val VIEW_GRID = 1
+        private const val VIEW_HEADER = 2
+        private const val VIEW_SHELF = 3
+        private const val VIEW_CAPTION = 4
+        /** 한 줄이 이보다 넓으면(dp) 날짜와 크기를 오른쪽에 따로 맞춘다 */
+        private const val WIDE_ROW_DP = 560
+        /** 크게 보는 칸들의 양 끝 여백과 사이 간격 (dp, 칸 안쪽 여백 6dp는 따로) */
+        private const val SHELF_EDGE_DP = 14
+        private const val SHELF_GAP_DP = 6
+
         /** 폴더 머리글 한 줄이 차지하는 높이 (dp, 빈 폴더의 안내 글을 그 아래로 내리는 데 쓴다) */
         private const val CHAIN_ROW_DP = 56
 
@@ -2765,6 +2950,11 @@ class MainActivity : AppCompatActivity() {
         /** 선택 표시만 다시 그리라는 알림 */
         private val SELECTION = Any()
     }
+}
+
+/** 화면을 돌려도 남지만 앱을 닫으면 잊는 탐색기 자리 */
+class BrowsePlace : ViewModel() {
+    var favDir: String? = null
 }
 
 fun applyInsets(root: View) {
