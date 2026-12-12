@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- Lucide PaintBucket · assets/licenses/lucide.txt. 방울 자리에 작은 지우개가 들어간다 -->
+    <group android:scaleX="0.8025" android:scaleY="0.8025"
+        android:translateX="2.37" android:translateY="0.52">
+        <path android:strokeColor="@color/icon_tint" android:strokeWidth="2.1807"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M11 7 6 2" />
+        <path android:strokeColor="@color/icon_tint" android:strokeWidth="2.1807"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M18.992 12H2.041" />
+        <path android:strokeColor="@color/icon_tint" android:strokeWidth="2.1807"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="m8.5 4.5 2.148-2.148a1.205 1.205 0 0 1 1.704 0l7.296 7.296a1.205 1.205 0 0 1 0 1.704l-7.592 7.592a3.615 3.615 0 0 1-5.112 0l-3.888-3.888a3.615 3.615 0 0 1 0-5.112L5.67 7.33" />
+    </group>
+</vector>

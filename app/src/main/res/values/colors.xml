@@ -1,11 +1,14 @@
 <resources>
-    <color name="brand">#4A78B8</color>
+    <color name="brand">#346BDA</color>
     <color name="ic_bg">#FFFFFF</color>
-    <color name="doc_bg">#E6ECF5</color>
-    <!-- 뷰어 탭 줄 바탕: 고른 탭(doc_bg)보다 한 단계 진하게 -->
-    <color name="tab_frame">#D5DFEE</color>
-    <!-- 켜진/고른 도구·보기 단추: 아이콘과 아래 밑줄은 active_stroke (color/icon_tint · drawable/bg_tool · bg_action).
-         active_fill은 옵션 창의 고른 칸 바탕에만 남아 있다 -->
-    <color name="active_fill">#B3D0F5</color>
-    <color name="active_stroke">#2F6DB5</color>
+    <color name="doc_bg">#E8EFF9</color>
+    <color name="tab_frame">#F7FAFF</color>
+    <color name="active_fill">#E2ECFF</color>
+    <color name="active_stroke">#285CC4</color>
+    <color name="ink_primary">#23354E</color>
+    <color name="ink_secondary">#556881</color>
+    <color name="soft_line">#D4DFEF</color>
+    <color name="palette_blue">#2565DE</color>
+    <color name="palette_surface">#EDF4FF</color>
+    <color name="palette_tab">#1A3C74</color>
 </resources>

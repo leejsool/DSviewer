@@ -70,7 +70,7 @@ class ToolbarDock(
     private var iconScale = 1f
 
     /** 툴바 두께 (가로일 때 높이, 세로일 때 너비) */
-    private val thickness get() = dp(56f * iconScale)
+    private val thickness get() = dp(max(50f, 56f * iconScale))
 
     private val scrollV = EdgeArrowVerticalScrollView(root.context).apply {
         isVerticalScrollBarEnabled = false
@@ -95,26 +95,25 @@ class ToolbarDock(
         toolbar.addView(endHandle)
     }
 
-    /**
-     * 도구 아이콘 크기를 [scale]배로 (툴바 두께도 함께). 단추는 툴바 방향으로 좁게 (가로 툴바 기준 너비 36dp × 높이 44dp,
-     * 아이콘은 24dp) 붙여 놓아 아이콘 사이가 좁다. 세로 툴바에서는 너비와 높이가 맞바뀐 채로 둔다
-     */
+    /** 정사각형 터치 영역이라 툴바를 돌려도 패딩을 다시 계산할 필요가 없다. */
     fun setIconScale(scale: Float) {
         iconScale = scale
+        val size = dp(38f * scale)
         for (i in 0 until content.childCount) {
             val b = content.getChildAt(i) as? ImageButton ?: continue
-            val vertical = b.getTag(R.id.tag_vertical) == true
-            val along = dp(36f * scale)
-            val across = dp(44f * scale)
-            val lp = b.layoutParams
-            lp.width = if (vertical) across else along
-            lp.height = if (vertical) along else across
-            (lp as? ViewGroup.MarginLayoutParams)?.let { it.setMargins(0, 0, 0, 0); it.marginStart = 0; it.marginEnd = 0 }
-            b.layoutParams = lp
+            b.layoutParams = b.layoutParams.apply {
+                width = size
+                height = size
+                (this as? ViewGroup.MarginLayoutParams)?.let {
+                    it.setMargins(0, 0, 0, 0)
+                    it.marginStart = 0
+                    it.marginEnd = 0
+                }
+            }
             b.scaleType = ImageView.ScaleType.FIT_CENTER
-            val padAlong = dp(6f * scale)
-            val padAcross = dp(10f * scale)
-            if (vertical) b.setPadding(padAcross, padAlong, padAcross, padAlong) else b.setPadding(padAlong, padAcross, padAlong, padAcross)
+            // 여백은 모두 같다: 아이콘마다 그림의 위·아래 끝이 24 격자의 1.25와 22.75로 같아서(색 줄 포함) 높이가 저절로 맞는다.
+            val pad = dp(8f * scale)
+            b.setPadding(pad, pad, pad, pad)
         }
         if (docked) dock(side)
     }
@@ -152,8 +151,8 @@ class ToolbarDock(
         // 손잡이: 양쪽 끝에 하나씩 (가로 툴바는 왼쪽·오른쪽 끝, 세로 툴바는 위·아래 끝)
         for (h in listOf(handle, endHandle)) {
             h.layoutParams = if (v) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(24f))
-            else LinearLayout.LayoutParams(dp(28f), thickness)
-            h.setImageResource(if (v) R.drawable.ic_drag_handle_v else R.drawable.ic_drag_handle)
+            else LinearLayout.LayoutParams(dp(24f), thickness)
+            h.setImageResource(if (v) R.drawable.palette_handle_v else R.drawable.palette_handle)
         }
 
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT

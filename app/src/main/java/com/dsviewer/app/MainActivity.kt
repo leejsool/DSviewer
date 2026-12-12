@@ -1372,14 +1372,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 새 탭 화면 맨 위의 탭 줄: 뷰어의 문서 탭들 + 고른 '새 탭'. 고른 탭은 아래 탐색기 화면 바탕과 이어진다.
+     * 새 탭 화면 맨 위의 탭 줄: 뷰어의 문서 탭들 + 고른 '새 탭'. 고른 '새 탭'은 문서 탭과 같은 방식으로 표시한다.
      * 문서 탭을 누르면 '새 탭'은 그대로 둔 채 그 문서로 가고, '새 탭'의 ×(또는 뒤로 가기)는 고르기를 그만두고 돌아간다.
      * 문서 탭을 닫거나 순서를 바꾸는 것은 뷰어에서 (여기 탭 줄은 뷰어 탭 줄을 그대로 보여 주기만 한다)
      */
     private fun setupOpenTabs() {
-        openTabsBar.activeFill = com.google.android.material.color.MaterialColors.getColor(
-            openTabsBar, com.google.android.material.R.attr.colorSurfaceContainerHigh
-        )
         openTabsBar.listener = object : ChromeTabBar.Listener {
             override fun onTabSelected(index: Int) {
                 if (index !in ViewerActivity.tabSnapshot.indices) return
@@ -1430,11 +1427,6 @@ class MainActivity : AppCompatActivity() {
         toolbar.navigationIcon = null
         toolbar.setNavigationOnClickListener(null)
         openTabsBar.isVisible = on
-        // 새 탭일 때는 바탕(상태 표시줄 뒤·탭 줄)을 뷰어 탭 줄 색으로: 뷰어와 한 화면처럼 이어진다
-        findViewById<View>(R.id.root).setBackgroundColor(
-            if (on) getColor(R.color.tab_frame)
-            else com.google.android.material.color.MaterialColors.getColor(toolbar, com.google.android.material.R.attr.colorSurfaceContainerHigh)
-        )
         if (on) showOpenTabs()
     }
 
@@ -2551,7 +2543,8 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        override fun onDraw(c: android.graphics.Canvas, parent: RecyclerView, state: RecyclerView.State) {
+        // 흰색 파일 카드 위에 그려 선택 상태에서도 가지선이 보이도록 한다.
+        override fun onDrawOver(c: android.graphics.Canvas, parent: RecyclerView, state: RecyclerView.State) {
             if (grid) return
             for (i in 0 until parent.childCount) {
                 val child = parent.getChildAt(i)
@@ -2563,11 +2556,13 @@ class MainActivity : AppCompatActivity() {
                 // 세로 가지선: 위 폴더 그림의 가운데 아래 (휴대폰은 그림 왼쪽 끝 조금 안쪽으로 당겨 이름 자리를 넓힌다)
                 val x = child.left + child.translationX + tv.left + (if (phone) TREE_LINE_PHONE_DP else TREE_LINE_DP) * d
                 val y0 = child.top + child.translationY
+                val margins = child.layoutParams as RecyclerView.LayoutParams
                 // 머리글 바로 아래 첫 줄(2줄 보기는 첫 줄의 두 칸 모두)은 머리글 칸 아래 여백(2dp)까지 이어서 그린다
                 val span = (parent.layoutManager as? GridLayoutManager)?.spanCount ?: 1
-                val top = if ((1..span).any { adapter.items.getOrNull(pos - it)?.kind == Kind.HEADER }) y0 - 2 * d else y0
+                val first = (1..span).any { adapter.items.getOrNull(pos - it)?.kind == Kind.HEADER }
+                val top = y0 - margins.topMargin - if (first) 2 * d else 0f
                 val mid = y0 + child.height / 2f
-                c.drawLine(x, top, x, if (row.tree == 2) mid else y0 + child.height, paint)
+                c.drawLine(x, top, x, if (row.tree == 2) mid else y0 + child.height + margins.bottomMargin, paint)
                 c.drawLine(x, mid, child.left + child.translationX + tv.right - 2 * d, mid, paint)
             }
         }

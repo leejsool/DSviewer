@@ -6,7 +6,7 @@ package com.dsviewer.app
  */
 object UiColors {
     /** 화면 단추·목록에서 켜진/고른 것 (res/values/colors.xml 의 active_stroke 와 같은 값) */
-    const val ACCENT = 0xFF2F6DB5.toInt()
+    const val ACCENT = 0xFF285CC4.toInt()
 
     /** 문서 위에서 고른 것 (선택 테두리·표 칸·글 선택·대칭 축·스크랩 영역). 흰 종이 위에서 또렷하게 더 선명한 파랑 */
     const val DOC_SELECT = 0xFF1E6FD9.toInt()

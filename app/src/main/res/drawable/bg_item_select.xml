@@ -8,6 +8,9 @@
         </shape>
     </item>
     <item>
-        <color android:color="@android:color/transparent" />
+        <shape android:shape="rectangle">
+            <solid android:color="?attr/colorSurface" />
+            <corners android:radius="12dp" />
+        </shape>
     </item>
 </selector>

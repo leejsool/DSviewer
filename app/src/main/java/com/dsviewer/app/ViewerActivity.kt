@@ -490,7 +490,7 @@ class ViewerActivity : AppCompatActivity() {
     private fun setupTabs() {
         docTabs = findViewById(R.id.docTabs)
         docTabs.showAddButton = true
-        docTabs.activeFill = getColor(R.color.doc_bg)  // 고른 탭이 아래 문서 바탕과 이어지게
+
         docTabs.listener = object : ChromeTabBar.Listener {
             override fun onTabSelected(index: Int) {
                 // 맨 뒤 '새 탭'을 고르면 고르던 탐색기 화면으로
@@ -1403,7 +1403,7 @@ class ViewerActivity : AppCompatActivity() {
         popup.showAsDropDown(anchor, 0, 0, android.view.Gravity.END)
     }
 
-    /** 켜진 보기 단추는 아이콘이 강조색이 되고 아래에 짧은 밑줄이 생긴다 (drawable/bg_action · color/icon_tint) */
+    /** 켜진 보기 단추는 둥근 하늘색 바탕과 파란 아이콘으로 표시한다 (drawable/bg_action · color/icon_tint) */
     private fun ImageButton.setActive(on: Boolean) {
         isSelected = on
     }
@@ -3242,9 +3242,12 @@ class ViewerActivity : AppCompatActivity() {
         for (b in buttons) {
             val lp = b.layoutParams
             lp.width = px(36f * s)
+            if (lp is android.widget.LinearLayout.LayoutParams) {
+                lp.marginStart = if (b.id == R.id.actionSave || b.id == R.id.actionMore) px(8f * s) else 0
+            }
             lp.height = px(44f * s)
             b.layoutParams = lp
-            b.setPadding(px(8f * s), px(12f * s), px(8f * s), px(12f * s))
+            b.setPadding(px(9f * s), px(13f * s), px(9f * s), px(13f * s))
         }
         findViewById<TabActionRow>(R.id.tabRow).rowHeightPx = px(maxOf(48f, 44f * s + 4f))
     }
@@ -3296,7 +3299,7 @@ class ViewerActivity : AppCompatActivity() {
             true
         }, "툴바 맨 앞의 실행 취소 단추입니다. 위 툴바까지 손을 뻗지 않고 바로 되돌립니다.")
         val bottom = OptionCategory(
-            "하단 툴바", "펜·지우개 같은 도구 아이콘을 표시하거나 숨깁니다. 왼쪽 손잡이를 위아래로 끌어 순서를 바꿀 수 있습니다. 도구는 하나는 남겨 두어야 합니다.",
+            "필기 툴바", "펜·지우개 같은 도구 아이콘을 표시하거나 숨깁니다. 왼쪽 손잡이를 위아래로 끌어 순서를 바꿀 수 있습니다. 도구는 하나는 남겨 두어야 합니다.",
             { listOf(bottomUndo) + tools.toolNames.map { (t, name) ->
                 // 보정 펜 아이콘은 직접 그리는 Drawable이라 복사할 수 없어서 새로 만든다
                 OptionItem({

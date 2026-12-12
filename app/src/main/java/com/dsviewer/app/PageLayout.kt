@@ -12,8 +12,10 @@ import kotlin.math.min
  * 스크롤 위치·화면 크기는 화면 px이다.
  */
 internal class PageLayout(
-    /** 쪽 사이(와 문서 가장자리) 여백 (pt) */
+    /** 쪽 사이 간격 (pt) */
     val gap: Float = 10f,
+    /** 문서 바깥 여백 (pt). 쪽 사이 간격과 별개로 화면 끝까지 채울 수 있다. */
+    private val outerGap: Float = gap,
 ) {
     var widths = FloatArray(0)
         private set
@@ -73,7 +75,7 @@ internal class PageLayout(
         if (!horizontal) return viewW / docW
         var unitW = 0f
         for (k in 0 until unitCount) unitW = max(unitW, unitRight[k] - unitLeft[k])
-        return min(viewW / (unitW + gap * 2), viewH / docH)
+        return min(viewW / (unitW + outerGap * 2), viewH / docH)
     }
 
     /**
@@ -104,8 +106,8 @@ internal class PageLayout(
         unitRight = FloatArray(0)
         unitOfPage = IntArray(0)
         val rowW = rows.map { r -> r.sumOf { (widths[it] + rightMargin).toDouble() }.toFloat() + gap * (r.count() - 1) }
-        docW = (rowW.maxOrNull() ?: 600f) + gap * 2
-        var y = gap
+        docW = (rowW.maxOrNull() ?: 600f) + outerGap * 2
+        var y = outerGap
         for ((k, r) in rows.withIndex()) {
             var x = (docW - rowW[k]) / 2f
             var rowH = 0f
@@ -117,7 +119,7 @@ internal class PageLayout(
             }
             y += rowH + gap
         }
-        docH = y
+        docH = if (n == 0) outerGap else y - gap + outerGap
     }
 
     /** 가로 넘김: 칸([rows])을 왼쪽에서 오른쪽으로 늘어놓고, 쪽은 칸 안에서 위아래 가운데 맞춤 */
@@ -126,19 +128,19 @@ internal class PageLayout(
         unitLeft = FloatArray(rows.size)
         unitRight = FloatArray(rows.size)
         unitOfPage = IntArray(count)
-        var x = gap
+        var x = outerGap
         for ((k, r) in rows.withIndex()) {
             unitLeft[k] = x
             for (i in r) {
                 unitOfPage[i] = k
                 lefts[i] = x
-                tops[i] = gap + (maxH - heights[i]) / 2f
+                tops[i] = outerGap + (maxH - heights[i]) / 2f
                 x += widths[i] + rightMargin + gap
             }
             unitRight[k] = x - gap
         }
-        docW = max(x, gap * 2)
-        docH = maxH + gap * 2
+        docW = if (rows.isEmpty()) outerGap * 2 else x - gap + outerGap
+        docH = maxH + outerGap * 2
     }
 
     /**

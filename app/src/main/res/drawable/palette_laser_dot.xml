@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- 레이저 빛. 색은 지금 고른 레이저 색 -->
+    <group android:pivotX="12" android:pivotY="12"
+        android:rotation="45"
+        android:scaleX="0.96" android:scaleY="0.96">
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="1.8229"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M12,15.35v2.9M5.75,20.4h1.35M16.9,20.4h1.35" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="4.8"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M12,20.3v0.1" />
+    </group>
+</vector>

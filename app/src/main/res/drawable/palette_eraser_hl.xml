@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- 형광펜만 지우기: 지우개 안을 채우는 형광색 (테두리·가름선 안쪽까지만, 선택해도 선이 보인다) -->
+    <group android:scaleX="0.8025" android:scaleY="0.8025"
+        android:translateX="2.37" android:translateY="-0.2825">
+        <path android:fillColor="#FFD600"
+            android:strokeColor="#FFD600" android:strokeWidth="0.7"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M2.7,15L5.48,12.23L12.78,19.53L10,22.3ZM7.03,10.68L14,3.7L21.3,11L14.33,17.98Z" />
+    </group>
+</vector>

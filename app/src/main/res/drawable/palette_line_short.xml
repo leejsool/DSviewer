@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- 오른쪽 아래에 작은 표시(글자·자·지우개)가 붙을 때의 짧은 색 줄 -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.3"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M3.2,21.6H10.8" />
+</vector>

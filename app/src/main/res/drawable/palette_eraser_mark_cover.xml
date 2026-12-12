@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- 네모 덮기: 지우개 아래에 깔린 채운 띠 -->
+    <path android:fillColor="@color/icon_tint" android:fillAlpha="0.5"
+        android:pathData="M3,20.2h18v2.55h-18z" />
+</vector>

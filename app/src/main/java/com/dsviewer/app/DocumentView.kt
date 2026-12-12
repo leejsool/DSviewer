@@ -443,7 +443,7 @@ class DocumentView @JvmOverloads constructor(
     private var sizes: List<SizeF> = emptyList()
     private val gap = 10f
     /** 쪽 배치와 '지금 보이는 쪽' 계산 (순수 계산이라 PageLayout에서) */
-    private val pageLayout = PageLayout(gap)
+    private val pageLayout = PageLayout(gap, outerGap = 0f)
     private val tops get() = pageLayout.tops
     private val lefts get() = pageLayout.lefts
     private val docW get() = pageLayout.docW

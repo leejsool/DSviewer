@@ -1,6 +1,5 @@
 package com.dsviewer.app
 
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
@@ -518,16 +517,16 @@ internal class ToolbarController(
         docView.noteColor = prefs.getInt("noteColor", StickyNote.COLORS[0])
     }
 
-    /** 지우개 버튼: 획/영역 표시 + 형광펜만이면 형광색 지우개 */
+    /** 지우개 버튼: 아래 줄이 이어지면 획, 끊기면 영역, 두꺼운 띠면 네모 덮기. 형광펜만이면 지우개 속이 형광색 */
     private fun updateEraserIcon() {
         val area = docView.eraserMode == EraserMode.AREA
         val cover = docView.eraserCover
-        val mark = getDrawable(
-            if (cover) R.drawable.ic_eraser_mark_cover else if (area) R.drawable.ic_eraser_mark_area else R.drawable.ic_eraser_mark_stroke
-        )
-        val body = getDrawable(if (docView.eraseHlOnly) R.drawable.ic_eraser_body_hl else R.drawable.ic_eraser_body)
+        val res = if (cover) R.drawable.palette_eraser_cover else if (area) R.drawable.palette_eraser_area else R.drawable.palette_eraser
         val button = toolButtons.getValue(Tool.ERASER)
-        button.setImageDrawable(LayerDrawable(arrayOf(mark, body)))
+        if (!docView.eraseHlOnly) button.setImageResource(res)
+        else button.setImageDrawable(LayerDrawable(arrayOf(getDrawable(R.drawable.palette_eraser_hl)!!, getDrawable(res)!!)).apply {
+            setId(0, R.id.tool_mark)
+        })
         button.contentDescription = (if (cover) "네모 덮기" else if (area) "영역 지우개" else "획 지우개") +
             if (docView.eraseHlOnly && !cover) " (형광펜만)" else ""
     }
@@ -536,9 +535,9 @@ internal class ToolbarController(
     private fun updateLassoIcon() {
         val button = toolButtons.getValue(Tool.LASSO)
         when {
-            docView.lassoTap -> { button.setImageResource(R.drawable.ic_select_tap); button.contentDescription = "대상 선택" }
-            docView.lassoRect -> { button.setImageResource(R.drawable.ic_select_rect); button.contentDescription = "네모 선택" }
-            else -> { button.setImageResource(R.drawable.ic_lasso); button.contentDescription = "자유 선택" }
+            docView.lassoTap -> { button.setImageResource(R.drawable.palette_select_tap); button.contentDescription = "대상 선택" }
+            docView.lassoRect -> { button.setImageResource(R.drawable.palette_select_rect); button.contentDescription = "네모 선택" }
+            else -> { button.setImageResource(R.drawable.palette_lasso); button.contentDescription = "자유 선택" }
         }
     }
 
@@ -682,17 +681,17 @@ internal class ToolbarController(
         optionBar.visibility = View.GONE
     }
 
-    /** 펜 종류 아이콘: 그 펜의 몸통 + 지금 펜 색의 S자 곡선 (툴바 펜 버튼과 같은 모양) */
+    /** 펜 종류 선택 줄에 쓰는 펜촉과 필기 색 미리보기 */
     private fun penIcon(style: PenStyle): android.graphics.drawable.Drawable {
         val mark = getDrawable(R.drawable.ic_pen_mark)!!.mutate()
         mark.setTint(docView.penColor)
         return LayerDrawable(arrayOf(mark, getDrawable(style.bodyIcon)!!)).apply { setId(0, R.id.tool_mark) }
     }
 
-    /** 펜 버튼: 고른 펜 종류의 몸통 */
+    /** 주 도구막대는 보정 펜과 같은 펜촉을 쓰고, 종류별 모양은 펜 선택 줄에서 보여 준다. */
     private fun updatePenIcon() {
         val button = toolButtons.getValue(Tool.PEN)
-        button.setImageDrawable(penIcon(docView.penStyle))
+        button.setImageResource(R.drawable.palette_pen)
         button.contentDescription = docView.penStyle.label
         updateToolMarks()
     }
@@ -793,9 +792,9 @@ internal class ToolbarController(
         val mark = docView.textMark
         button.setImageResource(
             when {
-                mark != TextMark.NONE -> R.drawable.ic_highlighter_text
-                docView.hlStraight -> R.drawable.ic_highlighter_ruler
-                else -> R.drawable.ic_highlighter
+                mark != TextMark.NONE -> R.drawable.palette_marker_text
+                docView.hlStraight -> R.drawable.palette_marker_ruler
+                else -> R.drawable.palette_marker
             }
         )
         button.contentDescription = when {
@@ -821,7 +820,7 @@ internal class ToolbarController(
         val ruler = docView.ruler
         val m = RulerController.Mode.named(prefs.getString("rulerMode", null))
         val shown = if (ruler.active) ruler.mode else m
-        rulerButton.setImageResource(rulerIcon(shown))
+        rulerButton.setImageResource(if (shown == RulerController.Mode.MEASURE) R.drawable.palette_ruler else R.drawable.palette_protractor)
         rulerButton.isSelected = ruler.active
         rulerButton.contentDescription = if (ruler.active) shown.label else "자"
     }
@@ -920,27 +919,15 @@ internal class ToolbarController(
         getDrawable(if (mode == EraserMode.AREA) R.drawable.ic_eraser_area else R.drawable.ic_eraser_stroke)!!
 
     /**
-     * 테이프 버튼: 테이프 그림 (색 자국은 지금 테이프 색). 테이프 지우개면 오른쪽 아래에 작은 지우개를 겹친다
+     * 테이프 버튼: 테이프 그림 (아래 색 자국은 지금 테이프 색, 펜이면 구불구불·사각이면 네모).
+     * 테이프 지우개면 오른쪽 아래에 작은 지우개를 겹친다
      */
     private fun updateTapeIcon() {
         val button = toolButtons.getValue(Tool.TAPE)
-        // 펜·사각: 위에 테이프, 아래에 테이프 색의 S자 띠·네모 (펜 버튼처럼). 지우개: 테이프 색 테이프 + 작은 지우개
-        val layers = when {
-            docView.tapeErasing -> mutableListOf(
-                getDrawable(R.drawable.ic_tape_mark)!!, getDrawable(R.drawable.ic_tape_body)!!, getDrawable(R.drawable.ic_eraser_body)!!)
-            docView.tapeRect -> mutableListOf(getDrawable(R.drawable.ic_tape_mark_rect)!!, getDrawable(R.drawable.ic_tape_body_top)!!)
-            else -> mutableListOf(getDrawable(R.drawable.ic_tape_mark_pen)!!, getDrawable(R.drawable.ic_tape_body_top)!!)
-        }
-        val icon = LayerDrawable(layers.toTypedArray())
-        icon.setId(0, R.id.tool_mark)
-        if (docView.tapeErasing) {
-            val d = resources.displayMetrics.density
-            // 테이프는 왼쪽 위로 조금 작게, 지우개는 오른쪽 아래에 작게
-            icon.setLayerInset(0, 0, 0, (5 * d).toInt(), (5 * d).toInt())
-            icon.setLayerInset(1, 0, 0, (5 * d).toInt(), (5 * d).toInt())
-            icon.setLayerInset(2, (11 * d).toInt(), (11 * d).toInt(), 0, 0)
-        }
-        button.setImageDrawable(icon)
+        button.setImageDrawable(
+            if (docView.tapeErasing) toolIcon(R.drawable.palette_tape, R.drawable.palette_line_short, R.drawable.palette_eraser_badge)
+            else toolIcon(R.drawable.palette_tape, if (docView.tapeRect) R.drawable.palette_tape_mark_rect else R.drawable.palette_tape_mark_pen)
+        )
         button.contentDescription = when {
             docView.tapeErasing -> if (docView.tapeEraseMode == EraserMode.AREA) "테이프 영역 지우개" else "테이프 획 지우개"
             docView.tapeRect -> "사각 테이프"
@@ -948,6 +935,10 @@ internal class ToolbarController(
         }
         updateToolMarks()
     }
+
+    /** 도구 본체 + 지금 색으로 칠할 자국 (+ 오른쪽 아래 작은 표시). 모두 같은 24 격자라 겹치기만 하면 위아래가 맞는다 */
+    private fun toolIcon(body: Int, mark: Int, badge: Int? = null) =
+        LayerDrawable(listOfNotNull(body, mark, badge).map { getDrawable(it)!! }.toTypedArray()).apply { setId(1, R.id.tool_mark) }
 
     /** 테이프 지우개 칸: 획 지우개 / 영역 지우개를 펼쳐 고른다 */
     private fun showTapeEraserPopup(anchor: View) {
@@ -1044,20 +1035,9 @@ internal class ToolbarController(
     private fun updateFillIcon() {
         val button = toolButtons.getValue(Tool.FILL)
         val free = docView.fillMode == FillMode.FREE
-        val layers = mutableListOf(
-            getDrawable(if (free) R.drawable.ic_fill_free_mark else R.drawable.ic_fill_mark)!!,
-            getDrawable(if (free) R.drawable.ic_fill_free_body else R.drawable.ic_fill_body)!!,
-        )
-        if (docView.fillErasing) layers.add(getDrawable(R.drawable.ic_eraser_body)!!)
-        val icon = LayerDrawable(layers.toTypedArray())
-        icon.setId(0, R.id.tool_mark)
-        if (docView.fillErasing) {
-            val d = resources.displayMetrics.density
-            icon.setLayerInset(0, 0, 0, (5 * d).toInt(), (5 * d).toInt())
-            icon.setLayerInset(1, 0, 0, (5 * d).toInt(), (5 * d).toInt())
-            icon.setLayerInset(2, (11 * d).toInt(), (11 * d).toInt(), 0, 0)
-        }
-        button.setImageDrawable(icon)
+        if (docView.fillErasing) button.setImageDrawable(
+            toolIcon(R.drawable.palette_bucket_plain, R.drawable.palette_line_short, R.drawable.palette_eraser_badge)
+        ) else button.setImageResource(if (free) R.drawable.palette_fill_free else R.drawable.palette_bucket)
         button.contentDescription = when {
             docView.fillErasing -> if (docView.fillEraseMode == EraserMode.AREA) "채우기 영역 지우개" else "채우기 획 지우개"
             free -> "자유 영역 채우기"
@@ -1229,7 +1209,7 @@ internal class ToolbarController(
             gravity = android.view.Gravity.CENTER_HORIZONTAL
             minimumWidth = if (narrow) 0 else (48 * d).toInt()
             val sidePad = if (narrow) 4 else 6
-            // 아래 6dp: 고른 칸의 밑줄(bg_tool)이 이름표에 붙지 않게
+            // 둥근 선택 바탕 안에서 이름표 아래 공간을 확보한다.
             setPadding((sidePad * d).toInt(), (5 * d).toInt(), (sidePad * d).toInt(), (6 * d).toInt())
             setBackgroundResource(R.drawable.bg_tool)
             contentDescription = if (selected) "$label (선택됨)" else label
@@ -2020,11 +2000,8 @@ internal class ToolbarController(
         if (s == null) return
         val d = resources.displayMetrics.density
         s.slots.forEachIndexed { i, w ->
-            // 툴바 방향으로 좁은 칸 (가로 툴바 기준 너비 32dp × 높이 44dp, 세로 툴바면 dock.fit이 맞바꾼다). 아래에 수치
             val v = WidthSwatchView(activity).apply {
-                layoutParams = LinearLayout.LayoutParams((32 * d).toInt(), (44 * d).toInt()).apply {
-                    marginStart = (if (i == 0) 0 else 2 * d).toInt()
-                }
+                layoutParams = LinearLayout.LayoutParams((38 * d).toInt(), (40 * d).toInt())
                 setBackgroundResource(R.drawable.bg_tool)
                 kind = s.kind
                 color = toolColor(t)
@@ -2064,7 +2041,7 @@ internal class ToolbarController(
         }.show(anchor, dock.side)
     }
 
-    /** 펜 아래 S자 곡선과 형광펜 아래 줄을 지금 고른 색으로 칠한다 */
+    /** 도구의 색상 표시를 지금 고른 색으로 칠한다. */
     private fun updateToolMarks() {
         for ((t, color) in listOf(
             Tool.PEN to docView.penColor, Tool.HIGHLIGHTER to docView.hlColor, Tool.LASER to docView.laserColor,
@@ -2097,18 +2074,32 @@ internal class ToolbarController(
         val s = slotsOf(t)
         val d = resources.displayMetrics.density
         s.slots.forEachIndexed { i, c ->
-            // 모서리가 둥근 막대. 툴바 방향으로 좁게 (가로 툴바 기준 20dp × 36dp, 세로 툴바면 dock.fit이 맞바꾼다)
+            // 방향을 바꿔도 원과 터치 영역이 그대로 유지되도록 정사각형 안에 그린다.
             val v = View(activity)
-            val lp = LinearLayout.LayoutParams((20 * d).toInt(), (36 * d).toInt())
-            lp.marginStart = (3 * d).toInt()
-            lp.marginEnd = (3 * d).toInt()
-            v.layoutParams = lp
-            v.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 6 * d
+            val size = (33 * d).toInt()
+            v.layoutParams = LinearLayout.LayoutParams(size, size)
+            val dot = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
                 setColor(c)
-                if (i == s.active) setStroke((2.5f * d).toInt(), ColorStateList.valueOf(UiColors.ACCENT))
-                else setStroke((1 * d).toInt(), ColorStateList.valueOf(Color.argb(60, 0, 0, 0)))
+                setStroke(d.toInt().coerceAtLeast(1), 0x3023354E)
+            }
+            val ring = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                if (i == s.active) setStroke((1.7f * d).toInt(), activity.getColor(R.color.palette_blue))
+            }
+            val selected = i == s.active
+            val layers = mutableListOf<android.graphics.drawable.Drawable>(ring, dot)
+            if (selected) {
+                layers += getDrawable(R.drawable.palette_check)!!.mutate().apply {
+                    setTint(if (Color.luminance(c) > 0.6f) UiColors.ACCENT else Color.WHITE)
+                }
+            }
+            v.background = LayerDrawable(layers.toTypedArray()).apply {
+                val outer = (1.7f * d).toInt()
+                val inner = (6 * d).toInt()
+                setLayerInset(0, outer, outer, outer, outer)
+                setLayerInset(1, inner, inner, inner, inner)
+                if (selected) setLayerInset(2, inner, inner, inner, inner)
             }
             v.contentDescription = if (i == s.active) "색상 (선택됨, 다시 누르면 색 바꾸기)" else "색상"
             // 한 번 누르면 그 칸의 색으로, 이미 고른 칸을 다시 누르거나 길게 누르면 색 고르기 창
@@ -2132,9 +2123,7 @@ internal class ToolbarController(
             colorRow.addView(v)
         }
         val palette = ImageButton(activity).apply {
-            layoutParams = LinearLayout.LayoutParams((36 * d).toInt(), (36 * d).toInt()).apply {
-                marginStart = (3 * d).toInt()
-            }
+            layoutParams = LinearLayout.LayoutParams((33 * d).toInt(), (33 * d).toInt())
             setImageResource(R.drawable.ic_palette)
             val tv = android.util.TypedValue()
             theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true)

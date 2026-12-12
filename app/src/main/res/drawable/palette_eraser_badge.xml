@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- Lucide Eraser · assets/licenses/lucide.txt. 채우기·테이프 오른쪽 아래의 작은 지우개 -->
+    <group android:scaleX="0.46" android:scaleY="0.46"
+        android:translateX="12.6" android:translateY="12.34">
+        <path android:strokeColor="@color/icon_tint" android:strokeWidth="3.2609"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21" />
+        <path android:strokeColor="@color/icon_tint" android:strokeWidth="3.2609"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="m5.082 11.09 8.828 8.828" />
+    </group>
+</vector>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/palette_marker_body" />
+    <item android:drawable="@drawable/palette_badge_ruler" />
+    <item android:id="@id/tool_mark" android:drawable="@drawable/palette_line_short" />
+</layer-list>

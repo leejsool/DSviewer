@@ -5,7 +5,6 @@ import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.drawable.GradientDrawable
 import android.animation.ValueAnimator
 import android.os.Handler
@@ -35,9 +34,7 @@ private const val MARQUEE_MIN_SCROLL_MS = 800f
 private const val MARQUEE_BACK_MS = 300f
 
 /**
- * 크롬 브라우저 모양의 탭 막대.
- * 선택한 탭은 윗모서리가 둥글고 아래쪽이 바깥으로 휘어져 바로 아래 화면(colorSurface)과 이어진다.
- * 막대 바탕은 한 단계 어두운 색이어야 한다 (레이아웃에서 부모 배경으로 준다).
+ * 문서와 탐색기에서 함께 쓰는 탭 막대. 선택한 탭은 둥근 하늘색 바탕으로 구분한다.
  * 탭이 많으면 탭 너비가 줄어들고, 최소 너비보다 좁아지면 옆으로 밀린다. ＋ 버튼은 늘 탭 바로 오른쪽.
  * 폭이 좁은 화면(휴대폰 세로 등)에서는 탭을 작게 그리고, 고른 탭에만 × 단추를 둔다 (크롬처럼).
  * 탭을 길게 눌렀다가 그대로 옆으로 끌면 순서를 바꾼다.
@@ -55,7 +52,7 @@ class ChromeTabBar @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
 
     var listener: Listener? = null
     var minTabWidthDp = 110f
-    var maxTabWidthDp = 220f
+    var maxTabWidthDp = 260f
     /** 좁은 화면에서 쓰는 작은 탭의 최소 너비 */
     var compactMinTabWidthDp = 104f
 
@@ -82,21 +79,22 @@ class ChromeTabBar @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
     /** 맨 뒤의 이만큼 탭('새 탭')은 끌어 옮길 수 없고, 다른 탭을 끌어도 그 뒤로는 못 간다 */
     var fixedTail = 0
 
-    /** 고른 탭 색 = 탭 바로 아래 화면의 바탕색 (기본은 colorSurface) */
-    var activeFill = MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface)
-        set(v) { field = v; tabs.forEach { it.invalidate() } }
-    private val textActive = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface)
+    private val documentTabs = id == R.id.docTabs || id == R.id.openTabs
+    private val activeFill = if (documentTabs) Color.WHITE else ctx.getColor(R.color.active_fill)
+    private val textActive = ctx.getColor(if (documentTabs) R.color.palette_tab else R.color.active_stroke)
     private val textInactive = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant)
-    private val dividerColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOutline)
+    private val dividerColor = ctx.getColor(R.color.soft_line)
 
     init {
         orientation = HORIZONTAL
         gravity = Gravity.BOTTOM
         scroll.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         addView(scroll, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT))
-        addButton.setImageResource(R.drawable.ic_add)
+        addButton.setImageResource(R.drawable.palette_add)
+        addButton.imageTintList = ColorStateList.valueOf(ctx.getColor(R.color.active_stroke))
+        addButton.setPadding(px(13f), px(13f), px(13f), px(13f))
         addButton.contentDescription = "새 탭"
-        addButton.setBackgroundResource(attrRes(android.R.attr.selectableItemBackgroundBorderless))
+        addButton.setBackgroundResource(R.drawable.palette_add_bg)
         addButton.setOnClickListener { listener?.onAddTab() }
         addButton.visibility = View.GONE
         addView(addButton, LayoutParams(px(44f), px(44f)).apply {
@@ -397,13 +395,11 @@ class ChromeTabBar @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
         var divider = false
         private var small = false
 
-        private val foot = px(6f).toFloat()      // 아래쪽 바깥으로 휘는 부분
-        private val radius = px(10f).toFloat()   // 위쪽 둥근 모서리
+        private val radius = px(11f).toFloat()
         private val icon = ImageView(context)
         private val title = MarqueeText(context)
         private val unsaved = ImageView(context)
         private val close = ImageButton(context)
-        private val shape = Path()
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         private val line = Paint().apply { strokeWidth = density }
         private val showTipLater = Runnable { if (isAttachedToWindow && isTitleCut()) showTip(this, 0) }
@@ -448,7 +444,8 @@ class ChromeTabBar @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
             unsaved.visibility = View.GONE
             addView(unsaved, LayoutParams(px(18f), px(18f)))
             if (closable) {
-                close.setImageResource(R.drawable.ic_close)
+                close.setImageResource(R.drawable.palette_close)
+                close.imageTintList = ColorStateList.valueOf(textInactive)
                 close.scaleType = ImageView.ScaleType.FIT_CENTER
                 close.setBackgroundResource(attrRes(android.R.attr.selectableItemBackgroundBorderless))
                 close.contentDescription = "탭 닫기"
@@ -491,6 +488,11 @@ class ChromeTabBar @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
                 width = px(if (c) 16f else 18f); height = width
                 marginStart = px(2f)
             }
+            if (documentTabs && !c) {
+                (icon.layoutParams as LayoutParams).apply { width = px(24f); height = width }
+                val inset = px(4f)
+                icon.setPadding(inset, inset, inset, inset)
+            } else icon.setPadding(0, 0, 0, 0)
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             if (closable) {
                 // × 그림은 왼쪽 문서 아이콘과 같은 크기, 좌우 여백도 아이콘처럼 좁게 (누르는 자리는 위아래로 넉넉히)
@@ -512,10 +514,9 @@ class ChromeTabBar @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
         fun refreshClose() {
             val showClose = closable && (!small || active)
             if (closable) close.visibility = if (showClose) View.VISIBLE else View.GONE
-            val f = foot.toInt()
-            val side = px(if (small) 3f else 4f)
-            // 오른쪽 끝 여백도 왼쪽(아이콘 앞)과 같게
-            setPadding(f + side, px(2f), f + side, 0)
+            val side = px(if (small) 8f else 11f)
+            val inset = if (documentTabs && !small) px(8f) else side
+            setPadding(inset, 0, inset, 0)
         }
 
         fun setTitle(t: CharSequence) {
@@ -545,14 +546,18 @@ class ChromeTabBar @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
             val r = px(if (small) 3.5f else 4f).toFloat()
             val cx = icon.right - r * 0.4f
             val cy = icon.bottom - r * 0.4f
-            dotRing.color = if (active) activeFill else ((this@ChromeTabBar.background as? android.graphics.drawable.ColorDrawable)?.color ?: activeFill)
+            dotRing.color = if (active) activeFill else ((this@ChromeTabBar.background as? android.graphics.drawable.ColorDrawable)?.color ?: context.getColor(R.color.tab_frame))
             canvas.drawCircle(cx, cy, r + px(1.5f), dotRing)
             canvas.drawCircle(cx, cy, r, dotPaint)
         }
 
         fun setIcon(res: Int, tint: Int?) {
             icon.visibility = if (res == 0) View.GONE else View.VISIBLE
-            if (res != 0) icon.setImageResource(res)
+            if (res != 0) icon.setImageResource(if (documentTabs && res == R.drawable.ic_doc) R.drawable.palette_file else res)
+            icon.background = if (documentTabs && tint != null) GradientDrawable().apply {
+                cornerRadius = px(7f).toFloat()
+                setColor(ColorUtils.setAlphaComponent(tint, 23))
+            } else null
             icon.imageTintList = tint?.let { ColorStateList.valueOf(it) }
         }
 
@@ -617,32 +622,27 @@ class ChromeTabBar @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
             super.onDetachedFromWindow()
         }
 
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            val wf = w.toFloat(); val hf = h.toFloat()
-            shape.reset()
-            shape.moveTo(0f, hf)
-            shape.quadTo(foot, hf, foot, hf - foot)
-            shape.lineTo(foot, radius)
-            shape.quadTo(foot, 0f, foot + radius, 0f)
-            shape.lineTo(wf - foot - radius, 0f)
-            shape.quadTo(wf - foot, 0f, wf - foot, radius)
-            shape.lineTo(wf - foot, hf - foot)
-            shape.quadTo(wf - foot, hf, wf, hf)
-            shape.close()
-        }
-
         override fun onDraw(canvas: Canvas) {
-            if (active) {
-                fill.color = activeFill
-                canvas.drawPath(shape, fill)
-            } else if (isPressed) {
-                fill.color = ColorUtils.setAlphaComponent(activeFill, 140)
-                canvas.drawPath(shape, fill)
+            if (active || isPressed) {
+                fill.color = if (active) activeFill else ColorUtils.setAlphaComponent(activeFill, 150)
+                val x = px(2f).toFloat()
+                val y = px(if (documentTabs) 6f else 4f).toFloat()
+                if (active && documentTabs) {
+                    val color = fill.color
+                    fill.color = 0x16204278
+                    canvas.drawRoundRect(x, y + density, width - x, height - y + density * 1.6f, radius, radius, fill)
+                    fill.color = color
+                    line.style = Paint.Style.STROKE
+                    line.isAntiAlias = true
+                    line.color = dividerColor
+                    canvas.drawRoundRect(x, y, width - x, height - y, radius, radius, line)
+                }
+                canvas.drawRoundRect(x, y, width - x, height - y, radius, radius, fill)
             }
             if (divider) {
-                line.color = ColorUtils.setAlphaComponent(dividerColor, 120)
+                line.color = dividerColor
                 val x = width - density / 2
-                canvas.drawLine(x, height * 0.28f, x, height * 0.78f, line)
+                canvas.drawLine(x, height * 0.30f, x, height * 0.70f, line)
             }
         }
 

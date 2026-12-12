@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- Lucide Undo2 · assets/licenses/lucide.txt. 하단 툴바용 (위 막대는 palette_undo) -->
+    <group android:scaleX="1.2344" android:scaleY="1.2344"
+        android:translateX="-1.7016" android:translateY="-2.8125">
+        <path android:strokeColor="@color/icon_tint" android:strokeWidth="1.4177"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M9 14 4 9l5-5" />
+        <path android:strokeColor="@color/icon_tint" android:strokeWidth="1.4177"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M4 9h8.7a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H10" />
+    </group>
+</vector>

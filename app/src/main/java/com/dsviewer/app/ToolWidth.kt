@@ -91,12 +91,12 @@ class WidthSwatchView @JvmOverloads constructor(ctx: Context, attrs: AttributeSe
     }
 
     override fun onDraw(canvas: Canvas) {
-        // 아래 한 줄은 수치, 그 위 남은 자리 가운데에 모양
-        // 맨 아래 3dp는 고른 칸의 밑줄(bg_tool) 자리라 수치를 그 위에 둔다
-        val numH = dp(15f)
         val cx = width / 2f
-        val cy = (height - numH) / 2f + dp(1f)
-        canvas.drawText(kind.short(value), cx, height - dp(5f), number)
+        val cy = height * 0.32f
+        number.color = if (isSelected) context.getColor(R.color.active_stroke)
+            else context.getColor(R.color.ink_secondary)
+        number.isFakeBoldText = isSelected
+        canvas.drawText(kind.short(value), cx, height * 0.81f, number)
         val t = kind.t(value)
         if (kind == WidthKind.ERASER) {
             paint.style = Paint.Style.STROKE
@@ -109,15 +109,12 @@ class WidthSwatchView @JvmOverloads constructor(ctx: Context, attrs: AttributeSe
         paint.strokeWidth = dp(if (kind == WidthKind.PEN) 1.5f + t * 6f else 2.5f + t * 7.5f)
         paint.color = if (kind == WidthKind.HIGHLIGHTER) ColorUtils.setAlphaComponent(color, 170) else color
         paint.strokeCap = if (kind == WidthKind.HIGHLIGHTER || kind == WidthKind.TAPE) Paint.Cap.SQUARE else Paint.Cap.ROUND
-        // 칸이 세로로 길면(가로 툴바) 세로선, 가로로 길면(세로 툴바) 가로선
-        val upright = height > width
-        val half = dp(if (upright) 8f else 9f)
-        val (hx, hy) = if (upright) 0f to half else half to 0f
-        canvas.drawLine(cx - hx, cy - hy, cx + hx, cy + hy, paint)
+        val half = dp(9f)
+        canvas.drawLine(cx - half, cy, cx + half, cy, paint)
         // 흰색 계열은 배경에 묻히지 않게 테두리
         if (Color.luminance(color) > 0.85f) {
             val r = paint.strokeWidth / 2
-            canvas.drawRoundRect(cx - hx - r, cy - hy - r, cx + hx + r, cy + hy + r, r, r, outline)
+            canvas.drawRoundRect(cx - half - r, cy - r, cx + half + r, cy + r, r, r, outline)
         }
     }
 }

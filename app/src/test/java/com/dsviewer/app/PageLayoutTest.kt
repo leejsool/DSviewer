@@ -20,6 +20,29 @@ class PageLayoutTest {
 
     // ================= 배치 =================
 
+    @Test fun edgeToEdgeKeepsTheGapBetweenPagesAndHitsBothEdges() {
+        val l = PageLayout(gap = 10f, outerGap = 0f)
+        l.layout(fa(600f, 600f), fa(800f, 800f), 0f, false, 1200, 900)
+        val scale = l.fitScale(1200, 900)
+        assertEquals(2f, scale, 1e-3f)
+        assertEquals(listOf(0f, 810f), l.tops.toList())
+        assertEquals(1610f, l.docH, 1e-3f)
+        assertEquals(Triple(0, 0f, 0f), l.hitPage(0f, 0f, scale, 0f, 0f))
+        assertEquals(Triple(1, 600f, 800f), l.hitPage(0f, 2320f, scale, 1200f, 900f))
+    }
+
+    @Test fun edgeToEdgeFlipPreservesSideNotesAndSpreadGutter() {
+        val l = PageLayout(gap = 10f, outerGap = 0f)
+        l.layout(fa(400f, 400f, 400f, 400f), fa(600f, 600f, 600f, 600f),
+            20f, true, 1700, 1200, horizontal = true)
+        assertEquals(2f, l.fitScale(1700, 1200), 1e-3f)
+        assertEquals(listOf(0f, 430f, 860f, 1290f), l.lefts.toList())
+        assertEquals(1710f, l.docW, 1e-3f)
+        assertEquals(600f, l.docH, 1e-3f)
+        assertEquals(1720f, l.offsetForUnit(1, 2f, 1700f), 1e-3f)
+    }
+
+
     @Test fun singleColumnIsCenteredAndStacked() {
         val l = layout(fa(600f, 300f), fa(800f, 400f))
         assertEquals(620f, l.docW, 1e-3f)           // 가장 넓은 쪽 + 양쪽 여백

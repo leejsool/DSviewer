@@ -4,7 +4,7 @@
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurfaceContainerHigh"
+    android:background="@color/tab_frame"
     android:orientation="vertical">
 
     <!-- 뷰어의 ＋로 띄웠을 때(새 탭): 맨 위에 뷰어와 같은 문서 탭 줄을 그리고 맨 뒤 '새 탭'을 고른 채로 둔다.
@@ -14,7 +14,7 @@
         android:layout_width="match_parent"
         android:layout_height="48dp"
         android:paddingStart="6dp"
-        android:paddingTop="6dp"
+        android:paddingTop="0dp"
         android:paddingEnd="4dp"
         android:visibility="gone" />
 
@@ -23,7 +23,7 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="?attr/colorSurfaceContainerHigh"
+        android:background="@color/tab_frame"
         android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
@@ -32,22 +32,23 @@
         android:layout_height="?attr/actionBarSize"
         app:logo="@drawable/logo_school"
         app:logoDescription="학교 로고"
+        app:titleTextColor="@color/active_stroke"
         app:title="@string/app_name" />
 
-    <!-- 크롬식 탭: 최근 파일 / 즐겨찾기 / 모든 문서 / 폴더 (MainActivity에서 채움) -->
+    <!-- 탐색기 탭: 최근 파일 / 즐겨찾기 / 모든 문서 / 폴더 (MainActivity에서 채움) -->
     <com.dsviewer.app.ChromeTabBar
         android:id="@+id/tabs"
         android:layout_width="match_parent"
-        android:layout_height="42dp"
+        android:layout_height="46dp"
         android:paddingStart="10dp"
         android:paddingEnd="10dp" />
 
-    <!-- 고른 탭과 같은 색으로 이어지는 내용 영역 -->
+    <!-- 파일 목록과 태그 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="?attr/colorSurface"
+        android:background="@color/doc_bg"
         android:orientation="vertical">
 
     <!-- 목록 줄: (폴더·즐겨찾기 탭) 위로 가기와 현재 위치, 새 폴더, 정렬, 목록/큰 아이콘 -->

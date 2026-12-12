@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- Lucide Eraser · assets/licenses/lucide.txt. 영역 지우개·네모 덮기는 아래 줄만 바뀐다 -->
+    <group android:scaleX="0.8025" android:scaleY="0.8025"
+        android:translateX="2.37" android:translateY="-0.2825">
+        <path android:strokeColor="@color/icon_tint" android:strokeWidth="2.1807"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M21.414,12.414L11.414,22.414a2,2 0 0 1-2.828,0L2.586,16.414a2,2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828Z" />
+        <path android:strokeColor="@color/icon_tint" android:strokeWidth="2.1807"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="m5.5,10.7 8.9,8.9" />
+    </group>
+</vector>
