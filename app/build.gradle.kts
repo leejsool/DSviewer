@@ -61,7 +61,9 @@ android {
             versionNameSuffix = "-dev"
         }
         release {
-            isMinifyEnabled = false
+            // 코드 최적화·난독화(R8): 플레이가 DEX 최적화 비율을 본다. 예외는 proguard-rules.pro
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // 다른 기기에 옮겨 설치하는 APK: 배포용 키로 서명 (디버그 키로 서명한 APK는 플레이 프로텍트가 더 의심한다)
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
