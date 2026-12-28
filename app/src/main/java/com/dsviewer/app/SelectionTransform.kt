@@ -21,23 +21,31 @@ internal object SelectionTransform {
 
     /**
      * 손잡이 [handle] (0 왼쪽 위, 1 오른쪽 위, 2 왼쪽 아래, 3 오른쪽 아래, 4 위 변, 5 아래 변, 6 왼쪽 변, 7 오른쪽 변)을 잡았을 때
-     * 맞은편을 기준점(anchor)으로 삼는다. 선택 상자는 [b] (쪽 좌표)
+     * 맞은편을 기준점(anchor)으로 삼는다. 여백이 있어도 처음 배율이 1이 되도록 실제로 누른 점에서 거리를 잰다.
+     * [b]와 누른 점은 쪽 좌표이며 누른 점을 생략하면 상자의 모서리·변 위에서 시작한다.
      */
-    fun resizeSetup(handle: Int, b: FloatArray): ResizeSetup {
+    fun resizeSetup(handle: Int, b: FloatArray, downX: Float? = null, downY: Float? = null): ResizeSetup {
         val l = b[0]; val t = b[1]; val r = b[2]; val bt = b[3]
         if (handle in 0..3) {
             val left = handle == 0 || handle == 2
             val top = handle == 0 || handle == 1
             val ax = if (left) r else l
             val ay = if (top) bt else t
-            val d = max(hypot((if (left) l else r) - ax, (if (top) t else bt) - ay), 1f)
+            val x = downX ?: if (left) l else r
+            val y = downY ?: if (top) t else bt
+            val d = max(hypot(x - ax, y - ay), 1f)
             return ResizeSetup(ax, ay, d, 0, 1f)
         }
         val axis = if (handle <= 5) 2 else 1
         val ax = when (handle) { 6 -> r; 7 -> l; else -> (l + r) / 2f }
         val ay = when (handle) { 4 -> bt; 5 -> t; else -> (t + bt) / 2f }
-        val edge = when (handle) { 4 -> t - ay; 5 -> bt - ay; 6 -> l - ax; else -> r - ax }
-        return ResizeSetup(ax, ay, max(abs(edge), 1f), axis, if (edge < 0f) -1f else 1f)
+        val edge = when (handle) {
+            4 -> (downY ?: t) - ay
+            5 -> (downY ?: bt) - ay
+            6 -> (downX ?: l) - ax
+            else -> (downX ?: r) - ax
+        }
+        return ResizeSetup(ax, ay, max(abs(edge), 1f), axis, if (handle == 4 || handle == 6) -1f else 1f)
     }
 
     /**
@@ -74,16 +82,20 @@ internal object SelectionTransform {
     }
 
     /**
-     * 쪽 좌표 상자를 화면 좌표로 ([pageLeft], [pageTop]: 쪽 위치, [scale], 스크롤 [offX], [offY]) 하고 사방으로 [pad]만큼 넓힌다
+     * 쪽 좌표 상자를 화면 좌표로 바꾼다. 실제 선택 범위는 유지하고 화면 여백만 늘려 [minSize]를 확보한다.
      */
     fun toScreen(
-        b: FloatArray, pageLeft: Float, pageTop: Float, scale: Float, offX: Float, offY: Float, pad: Float,
-    ): FloatArray = floatArrayOf(
-        (pageLeft + b[0]) * scale - offX - pad,
-        (pageTop + b[1]) * scale - offY - pad,
-        (pageLeft + b[2]) * scale - offX + pad,
-        (pageTop + b[3]) * scale - offY + pad,
-    )
+        b: FloatArray, pageLeft: Float, pageTop: Float, scale: Float, offX: Float, offY: Float, pad: Float, minSize: Float = 0f,
+    ): FloatArray {
+        val padX = max(pad, (minSize - (b[2] - b[0]) * scale) / 2f)
+        val padY = max(pad, (minSize - (b[3] - b[1]) * scale) / 2f)
+        return floatArrayOf(
+            (pageLeft + b[0]) * scale - offX - padX,
+            (pageTop + b[1]) * scale - offY - padY,
+            (pageLeft + b[2]) * scale - offX + padX,
+            (pageTop + b[3]) * scale - offY + padY,
+        )
+    }
 
     /**
      * 회전 손잡이의 가운데 (화면 좌표) [x, y]: 선택 상자 아래 가운데. 아래에 자리가 없으면 위

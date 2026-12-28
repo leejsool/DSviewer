@@ -1,15 +1,18 @@
 package com.dsviewer.app
 
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.text.SpannableStringBuilder
@@ -595,7 +598,7 @@ internal class CalcController(
                 key(Kind.DIGIT, "±", { engine.negate() }),
                 digit(0),
                 key(Kind.DIGIT, ".", { engine.dot() }),
-                key(Kind.EQUALS, "=", { engine.equals() }),
+                key(Kind.EQUALS, "=", ::pressEquals),
             ),
         )
         val grid = LinearLayout(activity).apply {
@@ -608,6 +611,15 @@ internal class CalcController(
             grid.addView(line, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         return grid
+    }
+
+    private fun pressEquals() {
+        val url = engine.takeShortcutUrl() ?: return engine.equals()
+        try {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+        } catch (_: ActivityNotFoundException) {
+            toast("웹 브라우저를 열 수 없습니다.")
+        }
     }
 
     private fun toggleSecond() {

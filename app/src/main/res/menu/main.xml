@@ -29,6 +29,6 @@
         android:visible="false"
         app:showAsAction="never" />
     <item android:id="@+id/action_about" android:icon="@drawable/ic_info"
-        android:title="앱 정보 · 업데이트"
+        android:title="@string/about_title"
         app:showAsAction="never" />
 </menu>

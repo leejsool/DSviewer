@@ -458,7 +458,10 @@ class ViewerActivity : AppCompatActivity() {
             intent.removeExtra(EXTRA_CAPTURE)
             val region = intent.getBooleanExtra(EXTRA_CAPTURE_REGION, false)
             intent.removeExtra(EXTRA_CAPTURE_REGION)
-            if (region) pickCaptureRegion(File(path)) else insertCapturedPage(File(path))
+            val png = File(path)
+            // 다른 앱이 꾸며 보낸 경로면 아무것도 하지 않는다
+            if (!FileUtil.isCapture(this, png)) return docs.isNotEmpty()
+            if (region) pickCaptureRegion(png) else insertCapturedPage(png)
             return true
         }
         if (intent.getBooleanExtra(EXTRA_FROM_BROWSER, false)) fromBrowser = true
@@ -1567,15 +1570,6 @@ class ViewerActivity : AppCompatActivity() {
             .show()
     }
 
-    /** ⋮ ▸ 뽑기: 수업 중 쓰는 뽑기 사이트를 바로 브라우저로 연다 (정해진 주소라 따로 묻지 않는다) */
-    private fun openDrawLots() {
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(DRAW_LOTS_URL)).addCategory(Intent.CATEGORY_BROWSABLE))
-        } catch (e: android.content.ActivityNotFoundException) {
-            toast("웹 브라우저를 열 수 없습니다.")
-        }
-    }
-
     /** 페이지 관리 창을 저장된 설정대로 열거나 닫는다 (전체 화면에서는 늘 닫음) */
     private fun syncPagePanel() {
         val t = current
@@ -2063,7 +2057,6 @@ class ViewerActivity : AppCompatActivity() {
                 R.id.action_save_image -> current?.let { if (it.ink != null) saver.askExportImages(it) }
                 R.id.action_calc -> calc.toggle()
                 R.id.action_timer -> timer.open()
-                R.id.action_draw_lots -> openDrawLots()
                 R.id.action_options -> showOptionsDialog(OPTIONS_CONVENIENCE)
                 R.id.action_about -> updater.show()
                 R.id.action_finger -> {
@@ -2208,7 +2201,7 @@ class ViewerActivity : AppCompatActivity() {
         CalcController(this, findViewById(R.id.docFrame), prefs, ::toast)
     }
 
-    /** ⋮ ▸ 앱 정보 · 업데이트 */
+    /** ⋮ ▸ 앱 정보 (GitHub 배포판은 업데이트도. 배포판마다 다른 Updater: src/github, src/play) */
     private val updater by lazy { Updater(this) }
 
     /** 표를 골랐을 때 뜨는 표 편집 막대 */
@@ -2462,7 +2455,7 @@ class ViewerActivity : AppCompatActivity() {
         if (android.provider.Settings.canDrawOverlays(this)) { requestProjection(); return }
         MaterialAlertDialogBuilder(this)
             .setTitle("다른 앱 화면 가져오기")
-            .setMessage("다른 앱 위에 캡처 단추를 띄우려면 'DSnote'의 '다른 앱 위에 표시'를 허용해 주세요.\n허용한 뒤 뒤로 가기를 누르면 이어서 진행합니다.")
+            .setMessage("다른 앱 위에 캡처 단추를 띄우려면 'GCDS note'의 '다른 앱 위에 표시'를 허용해 주세요.\n허용한 뒤 뒤로 가기를 누르면 이어서 진행합니다.\n\n캡처 단추를 누른 순간의 화면만 찍어 이 문서에 넣습니다. 찍은 화면은 기기 안에서만 쓰고 어디로도 보내지 않습니다.")
             .setPositiveButton("설정 열기") { _, _ ->
                 val pkg = Uri.parse("package:$packageName")
                 runCatching { overlayPermission.launch(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)) }
@@ -2486,7 +2479,6 @@ class ViewerActivity : AppCompatActivity() {
     /**
      * 일부분 가져오기: 찍어 온 화면을 크게 보여 주고 끌어서 네모로 고르면 그 부분을 복사해 둔다.
      * 넣을 쪽에서 선택 도구의 '붙여넣기'로 기존 쪽에 넣는다 (새 쪽으로 만들지 않는다).
-     * [고른 부분 가져오기]·[전체]·[취소]
      */
     private fun pickCaptureRegion(png: File) {
         val bmp = android.graphics.BitmapFactory.decodeFile(png.path)
@@ -2495,37 +2487,13 @@ class ViewerActivity : AppCompatActivity() {
             toast("찍은 화면을 열지 못했습니다.")
             return
         }
-        val d = resources.displayMetrics.density
-        fun dp(v: Int) = (v * d).toInt()
         val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val root = layoutInflater.inflate(R.layout.capture_region, null)
         val picker = RegionPickView(this, bmp)
-        val hint = TextView(this).apply {
-            text = "가져올 부분을 끌어서 네모로 고르세요. 모서리·변을 끌면 크기, 안쪽을 끌면 옮겨집니다."
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            setPadding(dp(16), dp(10), dp(16), dp(10))
-            setBackgroundColor(0xAA000000.toInt())
-        }
-        fun button(text: String) = com.google.android.material.button.MaterialButton(this).apply {
-            this.text = text
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { marginStart = dp(4); marginEnd = dp(4) }
-        }
-        val cancel = button("취소")
-        val whole = button("전체")
-        val ok = button("고른 부분 가져오기").apply { isEnabled = false }
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setBackgroundColor(0xAA000000.toInt())
-            addView(cancel); addView(whole); addView(ok)
-        }
-        val root = android.widget.FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
-            addView(picker, android.widget.FrameLayout.LayoutParams(-1, -1).apply { topMargin = dp(40); bottomMargin = dp(64) })
-            addView(hint, android.widget.FrameLayout.LayoutParams(-1, -2, android.view.Gravity.TOP))
-            addView(bar, android.widget.FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM))
-        }
+        root.findViewById<FrameLayout>(R.id.capturePreview).addView(picker)
+        val cancel = root.findViewById<MaterialButton>(R.id.regionCancel)
+        val whole = root.findViewById<MaterialButton>(R.id.regionWhole)
+        val ok = root.findViewById<MaterialButton>(R.id.regionCopy)
         // 전체 화면 창이라 아래 내비게이션 줄·작업 표시줄 밑으로 단추가 깔린다: 시스템 줄만큼 안쪽으로
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -3493,7 +3461,6 @@ class ViewerActivity : AppCompatActivity() {
 
         /** 옵션 '자동으로 덮어쓰기 저장' (기본은 끔)과 그 간격 */
         private const val KEY_AUTO_OVERWRITE = "autoOverwrite"
-        private const val DRAW_LOTS_URL = "https://leejsool.github.io/bbobki/"
         private const val AUTO_OVERWRITE_MS = 7 * 60_000L
 
         /** 발표 옵션 (둘 다 기본은 끔) */

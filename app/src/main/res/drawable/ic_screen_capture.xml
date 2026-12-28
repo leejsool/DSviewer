@@ -3,6 +3,7 @@
     android:viewportWidth="24" android:viewportHeight="24"
     android:tint="@color/icon_tint">
     <!-- 화면 가져오기: 네 귀퉁이 틀과 가운데 셔터 -->
-    <path android:fillColor="@android:color/white"
-        android:pathData="M3,3h6v2H5v4H3zM15,3h6v6h-2V5h-4zM3,15h2v4h4v2H3zM19,15h2v6h-6v-2h4zM12,8.5a3.5,3.5 0,1 1,0 7a3.5,3.5 0,1 1,0 -7z" />
+    <path android:strokeColor="@android:color/white" android:strokeWidth="1.9"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M8.5,3H6Q3,3 3,6V8.5 M15.5,3H18Q21,3 21,6V8.5 M21,15.5V18Q21,21 18,21H15.5 M8.5,21H6Q3,21 3,18V15.5 M15.5,12a3.5,3.5 0,1 1,-7 0a3.5,3.5 0,1 1,7 0" />
 </vector>

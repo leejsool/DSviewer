@@ -191,7 +191,7 @@ internal class DocSaver(
     private fun putOnClipboard(file: File) {
         val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
         val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newUri(activity.contentResolver, "DSnote 이미지", uri))
+        cm.setPrimaryClip(ClipData.newUri(activity.contentResolver, "GCDS note 이미지", uri))
     }
 
     /** [bmp]를 클립보드에 PNG 이미지로 복사한다 (IO 스레드에서) */

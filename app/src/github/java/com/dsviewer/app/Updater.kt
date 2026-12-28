@@ -31,7 +31,7 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * 앱 정보·업데이트: 지금 버전을 보여 주고, GitHub 릴리스의 최신 APK를 받아 설치 화면까지 이어 준다.
+ * 앱 정보·업데이트 (GitHub 배포판. 구글 플레이 판은 src/play): 지금 버전을 보여 주고, GitHub 릴리스의 최신 APK를 받아 설치 화면까지 이어 준다.
  * 설치는 안드로이드 설치 화면에서 사용자가 '설치'를 눌러야 끝난다.
  *
  * 저절로 확인 ([autoCheck]): 앱을 켤 때 일주일에 한 번 조용히 확인하고, 새 버전이 있을 때만 알린다.
@@ -125,6 +125,7 @@ class Updater(private val activity: AppCompatActivity) {
             setPadding(0, (12 * d).toInt(), 0, 0)
             visibility = View.GONE
         }
+        if (!auto) box.addView(AboutInfo(activity).links(), LinearLayout.LayoutParams(-1, -2).apply { topMargin = (8 * d).toInt() })
         val scroll = android.widget.ScrollView(activity).apply { addView(notes) }
         box.addView(scroll, LinearLayout.LayoutParams(-1, -2))
 
@@ -321,12 +322,12 @@ class Updater(private val activity: AppCompatActivity) {
     private fun install(file: File) {
         val info = activity.packageManager.getPackageArchiveInfo(file.path, 0)
         if (info == null || info.packageName != activity.packageName) {
-            status.text = "받은 파일이 올바른 DSnote 설치 파일이 아닙니다."
+            status.text = "받은 파일이 올바른 GCDS note 설치 파일이 아닙니다."
             release?.let { r -> setAction("다시 받기") { download(r) } }
             return
         }
         if (!activity.packageManager.canRequestPackageInstalls()) {
-            status.text = "DSnote가 앱을 설치할 수 있도록 허용해야 합니다. 설정 화면에서 '이 출처 허용'을 켜고 돌아와 주세요."
+            status.text = "GCDS note가 앱을 설치할 수 있도록 허용해야 합니다. 설정 화면에서 '이 출처 허용'을 켜고 돌아와 주세요."
             waitingForPermission = true
             setAction("설정 열기") { openPermissionSettings() }
             return
@@ -353,7 +354,7 @@ class Updater(private val activity: AppCompatActivity) {
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}"))
             )
         } catch (e: Exception) {
-            Toast.makeText(activity, "설정 화면을 열 수 없습니다. 설정 ▸ 앱 ▸ DSnote ▸ 알 수 없는 앱 설치에서 허용해 주세요.", Toast.LENGTH_LONG).show()
+            Toast.makeText(activity, "설정 화면을 열 수 없습니다. 설정 ▸ 앱 ▸ GCDS note ▸ 알 수 없는 앱 설치에서 허용해 주세요.", Toast.LENGTH_LONG).show()
         }
     }
 

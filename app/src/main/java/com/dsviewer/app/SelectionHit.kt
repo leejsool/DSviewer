@@ -103,9 +103,14 @@ internal object SelectionHit {
         return if (l <= r) floatArrayOf(l, t, r, b) else null
     }
 
-    /** 변 가운데 손잡이를 둘 만큼 상자가 넓은지 (위·아래 변, 왼쪽·오른쪽 변). 작으면 모서리 손잡이와 겹친다. 길이는 화면 px */
+    /** 변 가운데 손잡이와 모서리 손잡이가 겹치지 않을 최소 길이 (화면 px) */
+    private fun sideHandleSpan(reach: Float) = reach * 2.2f
+
+    fun isNarrow(width: Float, height: Float, reach: Float) = min(width, height) < sideHandleSpan(reach)
+
+    /** 변 가운데 손잡이를 둘 만큼 상자가 넓은지 (위·아래 변, 왼쪽·오른쪽 변) */
     fun sideHandles(width: Float, height: Float, reach: Float): Pair<Boolean, Boolean> {
-        val need = reach * 2.2f
+        val need = sideHandleSpan(reach)
         return (width >= need) to (height >= need)
     }
 
@@ -114,6 +119,10 @@ internal object SelectionHit {
      * 4 위 변, 5 아래 변, 6 왼쪽 변, 7 오른쪽 변, 없으면 -1 (모서리가 먼저). [reach]는 손가락이 닿는 반지름(px)
      */
     fun handleAt(l: Float, t: Float, r: Float, b: Float, sx: Float, sy: Float, reach: Float): Int {
+        // 짧은 변의 가운데 2/3는 이동용으로 남긴다. 상자 바깥에서는 손잡이를 넓게 잡을 수 있다.
+        val inset = min(r - l, b - t) / 6f
+        if (sx > l + inset && sx < r - inset && sy > t + inset && sy < b - inset) return -1
+
         val corners = arrayOf(l to t, r to t, l to b, r to b)
         corners.indices.firstOrNull { hypot(sx - corners[it].first, sy - corners[it].second) <= reach }?.let { return it }
         val (topBottom, leftRight) = sideHandles(r - l, b - t, reach)

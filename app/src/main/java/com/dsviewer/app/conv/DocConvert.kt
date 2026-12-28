@@ -21,7 +21,7 @@ object DocConvert {
         val out = FileUtil.tempFile(ctx, prefix, "pdf")
         try {
             when (type) {
-                DocType.HWP -> HRenderer(HwpReader.read(file)).render(out, maxPages)
+                DocType.HWP -> HRenderer(HwpReader.read(file)).render(out, maxPages, batchOutput = true)
                 DocType.HWPX -> HRenderer(HwpxReader.read(file)).render(out, maxPages)
                 DocType.PPTX -> HRenderer(PptxReader.read(file, maxPages)).render(out, maxPages)
                 DocType.DOCX -> HRenderer(DocxReader.read(file, maxPages)).render(out, maxPages)

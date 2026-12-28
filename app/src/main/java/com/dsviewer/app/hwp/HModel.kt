@@ -110,6 +110,7 @@ class Numbering {
     val formats = arrayOfNulls<String>(10)
     val numTypes = arrayOfNulls<String>(10)
     val starts = IntArray(10) { 1 }
+    val charShapeIds = IntArray(10) { -1 }
 }
 
 class Bullet(val char: String)
@@ -148,6 +149,7 @@ sealed class PItem(val pos: Int) {
 }
 
 sealed class HCtrl {
+    class Columns(val count: Int, val gap: Int, val separator: BorderLine) : HCtrl()
     class Header(val applyPage: String, val paras: List<HPara>, val height: Int) : HCtrl()
     class Footer(val applyPage: String, val paras: List<HPara>, val height: Int) : HCtrl()
     class PageNum(val pos: String, val format: String, val sideChar: String) : HCtrl()
@@ -174,6 +176,8 @@ class HPara(
     val columnBreak: Boolean,
     val items: List<PItem>,
     val lineSegs: List<LineSeg>,
+    /** HWP의 문단 끝 글자 모양. 빈 문단도 이 크기만큼 자리를 차지한다. */
+    val endCharShape: Int? = null,
 ) {
     val textLength: Int get() = items.lastOrNull()?.let { it.pos + it.len } ?: 0
     /** 개요(제목) 수준 (0이 가장 위). 제목이 아니면 -1. 변환한 PDF의 목차(탐색 창)로 쓴다 */
@@ -196,6 +200,9 @@ class NoteShape {
 }
 
 class PageDef {
+    var columns = HCtrl.Columns(1, 0, BorderLine.NONE)
+    var backgroundColumns: HCtrl.Columns? = null
+    var border: PageBorder? = null
     var width = 59528
     var height = 84186
     var landscape = false
@@ -207,6 +214,8 @@ class PageDef {
     var footer = 2834
     var gutter = 0
 }
+
+class PageBorder(val fill: BorderFill, val left: Int, val right: Int, val top: Int, val bottom: Int)
 
 /** 개체 배치 정보 (표, 그림, 도형 공통) */
 open class HObject {
@@ -341,4 +350,6 @@ class HDoc(
     val bullets: Map<Int, Bullet>,
     /** 이미지 id → 바이트를 읽는 함수 */
     val binLoader: (String) -> ByteArray?,
+    /** HWP의 압축 그림은 디코더가 읽는 만큼만 압축을 푼다. */
+    val deflatedBins: Set<String> = emptySet(),
 )

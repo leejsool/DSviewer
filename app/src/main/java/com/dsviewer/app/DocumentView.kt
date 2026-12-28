@@ -487,7 +487,7 @@ class DocumentView @JvmOverloads constructor(
         override fun say(msg: String) { textSay?.invoke(msg) }
         override fun copyText(text: String) {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            cm.setPrimaryClip(android.content.ClipData.newPlainText("DSnote", text))
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("GCDS note", text))
         }
     })
     private val baseCache = object : LruCache<Int, Bitmap>((Runtime.getRuntime().maxMemory() / 4).toInt()) {
@@ -1544,6 +1544,7 @@ class DocumentView @JvmOverloads constructor(
         val b = previewBounds(previewRect)
         val r = SelectionTransform.toScreen(
             floatArrayOf(b.left, b.top, b.right, b.bottom), lefts[selPage], tops[selPage], scale, offX, offY, 6f * density,
+            minSize = 2f * HANDLE_TOUCH_DP * density,
         )
         return out.apply { set(r[0], r[1], r[2], r[3]) }
     }
@@ -2811,8 +2812,11 @@ class DocumentView @JvmOverloads constructor(
             return
         }
         if (lassoTap && handle < 0 && !rotateHandleHit(sx, sy)) {
-            // 대상 선택: 누른 것을 고르고 그대로 끌면 옮긴다
-            val hit = hitPage(sx, sy)
+            // 작은 선택 상자의 여백을 끌 때 뒤에 깔린 그림이나 이웃 획으로 선택이 바뀌지 않게 한다.
+            val keepSelection = selection.isNotEmpty() && selectionScreenRect(RectF()).let { r ->
+                r.contains(sx, sy) && SelectionHit.isNarrow(r.width(), r.height(), HANDLE_TOUCH_DP * density)
+            }
+            val hit = if (keepSelection) null else hitPage(sx, sy)
             val obj = hit?.let { objectAt(it.first, it.second, it.third) }
             if (hit != null && obj != null) {
                 if (obj !in selSet || selPage != hit.first) select(hit.first, listOf(obj))
@@ -2834,7 +2838,10 @@ class DocumentView @JvmOverloads constructor(
             rotating = true
         } else if (handle >= 0) {
             // 모서리 손잡이(0~3)는 반대쪽 모서리를, 변 가운데 손잡이(4~7)는 맞은편 변을 기준으로 크기 조절
-            val su = SelectionTransform.resizeSetup(handle, floatArrayOf(selBounds.left, selBounds.top, selBounds.right, selBounds.bottom))
+            val su = SelectionTransform.resizeSetup(
+                handle, floatArrayOf(selBounds.left, selBounds.top, selBounds.right, selBounds.bottom),
+                toPageX(selPage, sx), toPageY(selPage, sy),
+            )
             anchorX = su.anchorX
             anchorY = su.anchorY
             startDist = su.startDist

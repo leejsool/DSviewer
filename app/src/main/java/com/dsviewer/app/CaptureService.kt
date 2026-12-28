@@ -11,10 +11,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
-import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.Image
@@ -31,10 +29,10 @@ import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.widget.ImageView
-import android.widget.LinearLayout
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.core.content.IntentCompat
 import java.io.File
@@ -153,50 +151,7 @@ class CaptureService : Service() {
 
     // ================= 떠 있는 단추 =================
 
-    @SuppressLint("ClickableViewAccessibility")
     private fun showOverlay() {
-        val d = resources.displayMetrics.density
-        fun dp(v: Float) = (v * d).roundToInt()
-        val size = dp(56f)
-
-        fun round(color: Int) = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(color)
-            setStroke(dp(2f), Color.WHITE)
-        }
-        val shot = ImageView(this).apply {
-            setImageResource(R.drawable.ic_screen_capture)
-            imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-            background = round(getColor(R.color.brand))
-            setPadding(dp(14f), dp(14f), dp(14f), dp(14f))
-            contentDescription = "이 화면 가져오기"
-            elevation = dp(6f).toFloat()
-        }
-        val part = ImageView(this).apply {
-            setImageResource(R.drawable.ic_region_capture)
-            imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-            background = round(getColor(R.color.brand))
-            setPadding(dp(11f), dp(11f), dp(11f), dp(11f))
-            contentDescription = "일부분만 가져오기"
-            elevation = dp(6f).toFloat()
-        }
-        val close = ImageView(this).apply {
-            setImageResource(R.drawable.ic_close)
-            imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-            background = round(0xCC555555.toInt())
-            setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
-            contentDescription = "가져오기 그만두기"
-            elevation = dp(6f).toFloat()
-            setOnClickListener { finishCapture(null, cancelled = true) }
-        }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
-            addView(close, LinearLayout.LayoutParams(dp(32f), dp(32f)).apply { bottomMargin = dp(8f) })
-            addView(part, LinearLayout.LayoutParams(dp(44f), dp(44f)).apply { bottomMargin = dp(8f) })
-            addView(shot, LinearLayout.LayoutParams(size, size))
-        }
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -208,34 +163,57 @@ class CaptureService : Service() {
             // 좌표를 화면 맨 위·왼쪽 기준으로 (안 그러면 상태 표시줄 두께만큼 아래로 밀려 바 쪽 한계가 어긋난다)
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
-            val (w, h) = screenSize()
-            x = w - size - dp(28f)
-            y = h / 2 - size
         }
 
-        // 끌어서 옮기고, 거의 안 움직이고 떼면 찍는다
-        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
-        fun dragOrTap(v: View, onTap: () -> Unit) = v.setOnTouchListener { _, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = e.rawX; downY = e.rawY; startX = lp.x; startY = lp.y; moved = false
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = e.rawX - downX; val dy = e.rawY - downY
-                    if (moved || abs(dx) > dp(8f) || abs(dy) > dp(8f)) {
-                        moved = true
-                        lp.x = startX + dx.roundToInt()
-                        lp.y = startY + dy.roundToInt()
-                        clampOverlay(box, lp)
-                        runCatching { wm.updateViewLayout(box, lp) }
+        // 손잡이와 단추 어디서든 끌 수 있다. 이동을 시작하면 자식 단추에는 취소가 전달된다.
+        val box = object : FrameLayout(this) {
+            private val slop = ViewConfiguration.get(context).scaledTouchSlop
+            private var downX = 0f
+            private var downY = 0f
+            private var startX = 0
+            private var startY = 0
+            private var dragging = false
+
+            override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = e.rawX
+                        downY = e.rawY
+                        startX = lp.x
+                        startY = lp.y
+                        dragging = false
                     }
+                    MotionEvent.ACTION_MOVE -> movePanel(e)
                 }
-                MotionEvent.ACTION_UP -> if (!moved) onTap()
+                return dragging
             }
-            true
+
+            @SuppressLint("ClickableViewAccessibility")
+            override fun onTouchEvent(e: MotionEvent): Boolean {
+                if (e.actionMasked == MotionEvent.ACTION_MOVE) movePanel(e)
+                return true
+            }
+
+            private fun movePanel(e: MotionEvent) {
+                val dx = e.rawX - downX
+                val dy = e.rawY - downY
+                if (!dragging && abs(dx) <= slop && abs(dy) <= slop) return
+                dragging = true
+                lp.x = startX + dx.roundToInt()
+                lp.y = startY + dy.roundToInt()
+                clampOverlay(this, lp)
+                runCatching { wm.updateViewLayout(this, lp) }
+            }
         }
-        dragOrTap(shot) { capture(box, region = false) }
-        dragOrTap(part) { capture(box, region = true) }
+        View.inflate(this, R.layout.capture_overlay, box)
+        box.findViewById<View>(R.id.captureClose).setOnClickListener { finishCapture(null, cancelled = true) }
+        box.findViewById<View>(R.id.capturePart).setOnClickListener { capture(box, region = true) }
+        box.findViewById<View>(R.id.captureFull).setOnClickListener { capture(box, region = false) }
+
+        box.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val (w, h) = screenSize()
+        lp.x = w - box.measuredWidth - (8 * resources.displayMetrics.density).roundToInt()
+        lp.y = (h - box.measuredHeight) / 2
         runCatching { wm.addView(box, lp) }.onFailure {
             toast("다른 앱 위에 단추를 띄울 수 없습니다.")
             finishCapture(null)
@@ -424,7 +402,7 @@ class CaptureService : Service() {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_screen_capture)
             .setContentTitle("화면 가져오기 준비됨")
-            .setContentText("가져올 화면에서 떠 있는 단추를 누르세요. 아래 단추는 일부분만 가져옵니다.")
+            .setContentText("‘전체’는 화면을 새 쪽에 넣고, ‘부분’은 고른 영역을 복사합니다.")
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "그만두기", cancel).build())
             .build()

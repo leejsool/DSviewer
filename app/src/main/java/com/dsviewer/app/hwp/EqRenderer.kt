@@ -686,13 +686,9 @@ object EqRenderer {
             val rows = ArrayList<Box>()
             // 최상위의 # 은 줄바꿈 (쌓기)
             while (true) {
-                rows.add(parseExpr(size))
-                when (peek()) {
-                    Tok.Hash, Tok.Amp -> i++
-                    Tok.RBrace -> i++
-                    null -> break
-                    else -> {}
-                }
+                rows.add(parseExpr(size, topLevel = true))
+                if (peek() == null) break
+                i++ // #, &, } 등 줄을 끝낸 토큰은 반드시 소비한다.
                 if (peek() == null) break
             }
             return if (rows.size == 1) rows[0] else MatrixBox(rows.map { listOf(it) }, { -1 }, size, topLevel = true)
@@ -701,10 +697,19 @@ object EqRenderer {
         fun isStop(t: Tok?): Boolean = t == null || t == Tok.RBrace || t == Tok.Hash || t == Tok.Amp ||
             (t is Tok.Word && t.s.lowercase() == "right")
 
-        fun parseExpr(size: Float): Box {
+        fun parseExpr(size: Float, topLevel: Boolean = false): Box {
             val items = ArrayList<Box>()
-            while (!isStop(peek())) {
+            while (peek() != null) {
                 val w = peekWord()?.lowercase()
+                // 여러 수식 개체로 잘린 괄호는 LEFT 없이 RIGHT만 남기도 한다.
+                // 최상위에서는 짝이 없는 명령도 소비하고 닫는 괄호를 같은 줄에 그린다.
+                if (topLevel && w == "right") {
+                    i++
+                    val delim = readDelim()
+                    if (delim.isNotEmpty() && delim != ".") items.add(text(delim, size, Style.ROMAN))
+                    continue
+                }
+                if (isStop(peek())) break
                 if (w == "over" || w == "atop" || w == "choose") {
                     i++
                     val num = if (items.isNotEmpty()) items.removeAt(items.size - 1) else RowBox(emptyList(), size)

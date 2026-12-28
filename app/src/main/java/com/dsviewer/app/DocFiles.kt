@@ -36,7 +36,8 @@ object DocFiles {
 
     fun hasAccess(ctx: Context): Boolean =
         if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
-        else ctx.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        else listOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            .all { ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
     /** 저장소 목록 (내장 메모리, SD카드, USB) */
     fun roots(ctx: Context): List<Entry> {

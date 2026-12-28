@@ -194,6 +194,43 @@ class SelectionHitTest {
 
     private val reach = 40f
 
+    @Test fun tinySelectionLeavesRoomToMoveAtDifferentDensities() {
+        for (density in listOf(1f, 2.5f, 4f)) {
+            val radius = 24f * density
+            val (l, t, r, b) = SelectionTransform.toScreen(
+                floatArrayOf(10f, 20f, 12f, 22f), 0f, 0f, 1f, 0f, 0f, 6f * density, 2f * radius,
+            )
+            fun handle(x: Float, y: Float) = SelectionHit.handleAt(l, t, r, b, 11f + x * density, 21f + y * density, radius)
+            for (x in -15..15) for (y in -15..15) {
+                assertEquals(-1, handle(x.toFloat(), y.toFloat()))
+            }
+            assertEquals(0, handle(-22f, -22f))
+            assertEquals(1, handle(24f, -24f))
+            assertEquals(2, handle(-24f, 24f))
+            assertEquals(3, handle(34f, 34f))
+        }
+    }
+
+    @Test fun onlyNarrowSelectionsKeepPriorityOverNearbyObjects() {
+        assertTrue(SelectionHit.isNarrow(48f, 48f, 24f))
+        assertTrue(SelectionHit.isNarrow(48f, 200f, 24f))
+        assertTrue(SelectionHit.isNarrow(200f, 48f, 24f))
+        assertFalse(SelectionHit.isNarrow(100f, 200f, 24f))
+    }
+
+    @Test fun thinSelectionsCanMoveBetweenOpposingSideHandles() {
+        fun wide(y: Float) = SelectionHit.handleAt(0f, 0f, 200f, 48f, 100f, y, 24f)
+        fun tall(x: Float) = SelectionHit.handleAt(0f, 0f, 48f, 200f, x, 100f, 24f)
+        for (pos in listOf(10f, 24f, 38f)) {
+            assertEquals(-1, wide(pos))
+            assertEquals(-1, tall(pos))
+        }
+        assertEquals(4, wide(3f))
+        assertEquals(5, wide(50f))
+        assertEquals(6, tall(-2f))
+        assertEquals(7, tall(45f))
+    }
+
     @Test fun handleAtFindsCornersFirst() {
         // 상자 100,100 ~ 500,400
         assertEquals(0, SelectionHit.handleAt(100f, 100f, 500f, 400f, 105f, 95f, reach))

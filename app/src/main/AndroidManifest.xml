@@ -10,9 +10,8 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
 
-    <!-- 앱 정보 ▸ 업데이트: 새 버전 확인·내려받기·설치 -->
+    <!-- 건의·오류 신고 보내기, 필기 글자 인식 데이터 내려받기 (GitHub 배포판은 새 버전 확인도: src/github/AndroidManifest.xml) -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- 시험 타이머: 시간이 다 되면 진동 -->
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -25,6 +24,8 @@
     <application
         android:name=".App"
         android:requestLegacyExternalStorage="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"

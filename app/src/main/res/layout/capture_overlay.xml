@@ -1,0 +1,60 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="68dp"
+    android:layout_height="wrap_content"
+    android:layout_margin="8dp"
+    android:background="@drawable/bg_capture_panel"
+    android:elevation="5dp"
+    android:orientation="vertical"
+    android:paddingBottom="6dp"
+    android:theme="@style/Theme.DSViewer">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:layout_width="28dp"
+            android:layout_height="match_parent"
+            android:contentDescription="끌어서 옮기기"
+            android:paddingStart="8dp"
+            android:paddingEnd="0dp"
+            android:src="@drawable/palette_handle_v"
+            android:alpha="0.65"
+            android:tint="@color/ink_secondary" />
+
+        <ImageButton
+            android:id="@+id/captureClose"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/palette_button"
+            android:contentDescription="가져오기 그만두기"
+            android:padding="9dp"
+            android:src="@drawable/palette_close"
+            android:tint="@color/ink_secondary" />
+    </LinearLayout>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/capturePart"
+        style="@style/CaptureAction"
+        android:contentDescription="일부분만 가져오기"
+        android:text="부분"
+        android:textColor="@color/active_stroke"
+        app:backgroundTint="@color/palette_surface"
+        app:icon="@drawable/ic_region_capture"
+        app:iconTint="@color/active_stroke"
+        app:rippleColor="@color/active_fill" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/captureFull"
+        style="@style/CaptureAction"
+        android:layout_marginTop="6dp"
+        android:contentDescription="화면 전체 가져오기"
+        android:text="전체"
+        android:textColor="@android:color/white"
+        app:backgroundTint="@color/palette_blue"
+        app:icon="@drawable/ic_screen_capture"
+        app:iconTint="@android:color/white" />
+</LinearLayout>

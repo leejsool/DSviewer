@@ -1,15 +1,20 @@
 package com.dsviewer.app.hwp
 
-import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.InputStream
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.Inflater
+import java.util.zip.InflaterInputStream
 
 /**
  * HWP 5.x (한글 바이너리 형식) → [HDoc]
  * 한컴 공개 문서 "한글 문서 파일 형식 5.0" 을 따른다.
+ *
+ * 본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
+ * (공개 문서의 저작권 조항에 따라 앱 정보 화면·안내서·소스에 반드시 적어야 하는 문구: 지우지 말 것)
  */
 class HwpReader private constructor(private val cfb: Cfb) {
 
@@ -29,6 +34,8 @@ class HwpReader private constructor(private val cfb: Cfb) {
             return HwpReader(cfb).readAll()
         }
 
+        private const val MAX_RECORD_BYTES = 32 * 1024 * 1024
+
         // 레코드 태그
         private const val T_ID_MAPPINGS = 0x11
         private const val T_BIN_DATA = 0x12
@@ -46,6 +53,7 @@ class HwpReader private constructor(private val cfb: Cfb) {
         private const val T_LIST_HEADER = 0x48
         private const val T_PAGE_DEF = 0x49
         private const val T_FOOTNOTE_SHAPE = 0x4A
+        private const val T_PAGE_BORDER_FILL = 0x4B
         private const val T_SHAPE_COMPONENT = 0x4C
         private const val T_TABLE = 0x4D
         private const val T_SC_LINE = 0x4E
@@ -69,6 +77,7 @@ class HwpReader private constructor(private val cfb: Cfb) {
 
         fun id(s: String): Int = (s[0].code shl 24) or (s[1].code shl 16) or (s[2].code shl 8) or s[3].code
         private val ID_SECD = id("secd")
+        private val ID_COLD = id("cold")
         private val ID_TBL = id("tbl ")
         private val ID_GSO = id("gso ")
         private val ID_EQED = id("eqed")
@@ -95,7 +104,7 @@ class HwpReader private constructor(private val cfb: Cfb) {
 
     private class Rec(val tag: Int, val level: Int, val data: ByteArray) {
         val children = ArrayList<Rec>()
-        private val buf: ByteBuffer get() = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
+        private val buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
         fun u8(o: Int) = if (o < data.size) data[o].toInt() and 0xFF else 0
         fun i8(o: Int) = if (o < data.size) data[o].toInt() else 0
         fun u16(o: Int) = if (o + 2 <= data.size) buf.getShort(o).toInt() and 0xFFFF else 0
@@ -114,54 +123,36 @@ class HwpReader private constructor(private val cfb: Cfb) {
         fun child(tag: Int) = children.firstOrNull { it.tag == tag }
     }
 
-    private fun parseRecords(data: ByteArray): List<Rec> {
-        val roots = ArrayList<Rec>()
+    /** 본문은 최상위 문단 하나씩 변환하고 그 문단의 원본 레코드는 곧바로 놓는다. */
+    private fun parseRecords(input: DataInputStream): Sequence<Rec> = sequence {
         val stack = ArrayList<Rec>()
-        val bb = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
-        var i = 0
-        while (i + 4 <= data.size) {
-            val h = bb.getInt(i)
-            i += 4
+        while (true) {
+            val first = input.read()
+            if (first < 0) break
+            val h = first or (input.readUnsignedByte() shl 8) or (input.readUnsignedByte() shl 16) or
+                (input.readUnsignedByte() shl 24)
             val tag = h and 0x3FF
             val level = (h ushr 10) and 0x3FF
             var size = (h ushr 20) and 0xFFF
-            if (size == 0xFFF) {
-                if (i + 4 > data.size) break
-                size = bb.getInt(i)
-                i += 4
+            if (size == 0xFFF) size = Integer.reverseBytes(input.readInt())
+            require(size in 0..MAX_RECORD_BYTES) { "HWP 레코드 크기가 잘못되었습니다." }
+            if (stack.isNotEmpty() && level <= stack.first().level) {
+                yield(stack.first())
+                stack.clear()
             }
-            if (size < 0 || i + size > data.size) break
-            val rec = Rec(tag, level, data.copyOfRange(i, i + size))
-            i += size
+            val rec = Rec(tag, level, ByteArray(size).also { input.readFully(it) })
             while (stack.isNotEmpty() && stack.last().level >= level) stack.removeAt(stack.size - 1)
-            if (stack.isEmpty()) roots.add(rec) else stack.last().children.add(rec)
+            stack.lastOrNull()?.children?.add(rec)
             stack.add(rec)
         }
-        return roots
+        if (stack.isNotEmpty()) yield(stack.first())
     }
 
-    private fun stream(name: String, deflated: Boolean = compressed): ByteArray? {
-        val raw = cfb.read(name) ?: return null
-        return if (deflated) inflate(raw) else raw
-    }
-
-    private fun inflate(raw: ByteArray): ByteArray {
-        val inf = Inflater(true)
-        inf.setInput(raw)
-        val out = ByteArrayOutputStream(raw.size * 4)
-        val buf = ByteArray(65536)
-        try {
-            while (!inf.finished()) {
-                val n = inf.inflate(buf)
-                if (n == 0) {
-                    if (inf.needsInput() || inf.needsDictionary()) break
-                }
-                out.write(buf, 0, n)
-            }
-        } finally {
-            inf.end()
+    private fun <T> readRecords(name: String, consume: (Sequence<Rec>) -> T): T {
+        val raw = cfb.read(name) ?: error("HWP 스트림이 없습니다 ($name).")
+        return withHwpStream(raw, compressed) { stream ->
+            consume(parseRecords(DataInputStream(stream.buffered(32768))))
         }
-        return out.toByteArray()
     }
 
     private fun colorRef(v: Long): Int {
@@ -182,18 +173,20 @@ class HwpReader private constructor(private val cfb: Cfb) {
         if (flags and 2 != 0) error("암호가 걸린 HWP 문서는 열 수 없습니다.")
         if (flags and 4 != 0) error("배포용 HWP 문서는 열 수 없습니다.")
 
-        val docInfo = stream("DocInfo") ?: error("DocInfo 가 없습니다.")
-        parseDocInfo(parseRecords(docInfo))
+        readRecords("DocInfo") { parseDocInfo(it.toList()) }
 
         val sectionNames = cfb.names().filter { it.matches(Regex("BodyText/Section\\d+")) }
             .sortedBy { it.removePrefix("BodyText/Section").toInt() }
         if (sectionNames.isEmpty()) error("HWP 본문을 찾을 수 없습니다.")
         val sections = sectionNames.map { name ->
-            val recs = parseRecords(stream(name) ?: ByteArray(0))
-            val paras = recs.filter { it.tag == T_PARA_HEADER }.map { parsePara(it) }
+            val paras = readRecords(name) { recs ->
+                recs.filter { it.tag == T_PARA_HEADER }.map { parsePara(it) }.toList()
+            }
             val sec = HSection(paras)
             paras.firstNotNullOfOrNull { p -> p.items.firstNotNullOfOrNull { (it as? PItem.Ctrl)?.ctrl as? HCtrl.SectionDef } }
                 ?.let { sec.page = it.page; sec.footShape = it.footShape; sec.endShape = it.endShape }
+            paras.firstNotNullOfOrNull { p -> p.items.firstNotNullOfOrNull { (it as? PItem.Ctrl)?.ctrl as? HCtrl.Columns } }
+                ?.let { sec.page.columns = it }
             sec
         }
 
@@ -205,14 +198,9 @@ class HwpReader private constructor(private val cfb: Cfb) {
             borderFills = borderFills,
             numberings = numberings,
             bullets = bullets,
-            binLoader = { idStr -> loadBin(idStr) },
+            binLoader = { id -> binStreams[id.toIntOrNull()]?.let { cfb.read(it.first) } },
+            deflatedBins = binStreams.filterValues { it.second }.keys.map { it.toString() }.toSet(),
         )
-    }
-
-    private fun loadBin(idStr: String): ByteArray? {
-        val idx = idStr.toIntOrNull() ?: return null
-        val (name, comp) = binStreams[idx] ?: return null
-        return try { stream(name, comp) } catch (e: Exception) { cfb.read(name) }
     }
 
     // ================= DocInfo =================
@@ -374,6 +362,7 @@ class HwpReader private constructor(private val cfb: Cfb) {
         for (level in 0 until 7) {
             if (o + 14 > r.data.size) break
             val prop = r.u32(o)
+            num.charShapeIds[level] = r.i32(o + 8)
             num.numTypes[level] = NUM_FORMATS.getOrElse(((prop shr 5) and 0xF).toInt()) { "DIGIT" }
             val len = r.u16(o + 12)
             num.formats[level] = r.wstr(o + 14, len)
@@ -492,12 +481,23 @@ class HwpReader private constructor(private val cfb: Cfb) {
                 o += 36
             }
         }
-        return HPara(paraShapeId, styleId, breakType and 4 != 0, breakType and 8 != 0, items, segs)
+        return HPara(paraShapeId, styleId, breakType and 4 != 0, breakType and 8 != 0, items, segs, csPos.last().second)
+    }
+
+    private fun parseColumns(r: Rec): HCtrl.Columns {
+        val flags = r.u16(4)
+        val count = ((flags shr 2) and 0xFF).coerceIn(1, 255)
+        // 단 너비가 각각 지정된 경우 너비·간격 배열 뒤에 구분선이 온다.
+        val off = 10 + if (flags and 0x1000 != 0) 0 else 2 + 4 * (count - 1)
+        val type = BORDER_TYPES.getOrElse(r.u8(off)) { "NONE" }
+        val width = BORDER_WIDTHS.getOrElse(r.u8(off + 1)) { 0.12f } * 72f / 25.4f
+        return HCtrl.Columns(count, r.u16(6), BorderLine(type, width, colorRef(r.u32(off + 2))))
     }
 
     private fun parseCtrl(r: Rec, pos: Int, cs: Int): PItem {
         val cid = r.i32(0)
         return when (cid) {
+            ID_COLD -> PItem.Ctrl(pos, parseColumns(r), cs)
             ID_SECD -> {
                 val pd = PageDef()
                 r.child(T_PAGE_DEF)?.let { p ->
@@ -508,6 +508,15 @@ class HwpReader private constructor(private val cfb: Cfb) {
                     pd.landscape = p.u32(36) and 1L != 0L
                     if (pd.landscape && pd.width < pd.height) {
                         val t = pd.width; pd.width = pd.height; pd.height = t
+                    }
+                }
+                // 바탕쪽의 단 구분선은 본문 단 설정과 별개다.
+                pd.backgroundColumns = r.children.asSequence().filter { it.tag == T_PARA_HEADER }
+                    .flatMap { it.children.asSequence() }
+                    .firstOrNull { it.tag == T_CTRL_HEADER && it.i32(0) == ID_COLD }?.let { parseColumns(it) }
+                r.child(T_PAGE_BORDER_FILL)?.let { b ->
+                    if (b.u32(0) and 1L != 0L) borderFills[b.u16(12)]?.let { fill ->
+                        pd.border = PageBorder(fill, b.i16(4), b.i16(6), b.i16(8), b.i16(10))
                     }
                 }
                 val shapes = r.children.filter { it.tag == T_FOOTNOTE_SHAPE }.map { parseNoteShape(it) }
@@ -795,14 +804,19 @@ class HwpReader private constructor(private val cfb: Cfb) {
     }
 }
 
-/** OLE 복합 문서(Compound File Binary) 읽기 */
-class Cfb(file: File) {
-    private val data: ByteArray = RandomAccessFile(file, "r").use { raf ->
-        val b = ByteArray(raf.length().toInt())
-        raf.readFully(b)
-        b
+/** 원시 DEFLATE를 스트림으로 읽는다. 외부에서 만든 Inflater는 직접 해제한다. */
+internal fun <T> withHwpStream(bytes: ByteArray, deflated: Boolean, read: (InputStream) -> T): T {
+    if (!deflated) return bytes.inputStream().use(read)
+    val inf = Inflater(true)
+    try {
+        return InflaterInputStream(bytes.inputStream(), inf, 16384).use(read)
+    } finally {
+        inf.end()
     }
-    private val bb = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
+}
+
+/** OLE 복합 문서(Compound File Binary) 읽기 */
+class Cfb(private val file: File) {
     private val sectorSize: Int
     private val miniSectorSize: Int
     private val cutoff: Int
@@ -812,32 +826,48 @@ class Cfb(file: File) {
     private val entries = HashMap<String, Pair<Int, Long>>()
 
     init {
-        if (data.size < 512 || bb.getInt(0) != 0xE011CFD0.toInt()) error("OLE 형식이 아닙니다.")
-        sectorSize = 1 shl (bb.getShort(0x1E).toInt() and 0xFFFF)
-        miniSectorSize = 1 shl (bb.getShort(0x20).toInt() and 0xFFFF)
-        val nFat = bb.getInt(0x2C)
-        val dir0 = bb.getInt(0x30)
-        cutoff = bb.getInt(0x38)
-        val miniFat0 = bb.getInt(0x3C)
-        var difatSector = bb.getInt(0x44)
-
-        val difat = ArrayList<Int>()
-        for (k in 0 until 109) difat.add(bb.getInt(0x4C + k * 4))
-        var guard = 0
-        while (difatSector >= 0 && guard++ < 10000) {
-            val off = sectorOffset(difatSector)
+        // 그림이 대부분인 문서도 원본 전체를 힙에 붙들지 않는다. 섹터 색인만 유지한다.
+        val dir0: Int
+        val miniFat0: Int
+        RandomAccessFile(file, "r").use { raf ->
+            val header = ByteArray(512)
+            raf.readFully(header)
+            val bb = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+            require(bb.getInt(0) == 0xE011CFD0.toInt()) { "OLE 형식이 아닙니다." }
+            val shift = bb.getShort(0x1E).toInt()
+            require(shift == 9 || shift == 12)
+            sectorSize = 1 shl shift
+            require(bb.getShort(0x20).toInt() == 6)
+            miniSectorSize = 64
+            val nFat = bb.getInt(0x2C)
+            dir0 = bb.getInt(0x30)
+            cutoff = bb.getInt(0x38)
+            miniFat0 = bb.getInt(0x3C)
+            var difatSector = bb.getInt(0x44)
             val per = sectorSize / 4
-            for (k in 0 until per - 1) difat.add(bb.getInt(off + k * 4))
-            difatSector = bb.getInt(off + (per - 1) * 4)
+            val sectors = (raf.length() / sectorSize - 1).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+            require(nFat in 1..sectors)
+            val block = ByteBuffer.allocate(sectorSize).order(ByteOrder.LITTLE_ENDIAN)
+            fun load(s: Int) {
+                require(s in 0 until sectors)
+                raf.seek(sectorOffset(s))
+                raf.readFully(block.array())
+            }
+            val difat = IntArray(nFat)
+            var n = minOf(109, nFat)
+            for (k in 0 until n) difat[k] = bb.getInt(0x4C + k * 4)
+            while (n < nFat) {
+                load(difatSector)
+                for (k in 0 until minOf(per - 1, nFat - n)) difat[n++] = block.getInt(k * 4)
+                difatSector = block.getInt(sectorSize - 4)
+            }
+            fat = IntArray(sectors) { -1 }
+            for ((k, s) in difat.withIndex()) {
+                if (k * per >= sectors) break
+                load(s)
+                for (j in 0 until minOf(per, sectors - k * per)) fat[k * per + j] = block.getInt(j * 4)
+            }
         }
-        val fatList = ArrayList<Int>()
-        for (k in 0 until nFat) {
-            val s = difat.getOrNull(k) ?: break
-            if (s < 0) continue
-            val off = sectorOffset(s)
-            for (j in 0 until sectorSize / 4) fatList.add(if (off + j * 4 + 4 <= data.size) bb.getInt(off + j * 4) else -1)
-        }
-        fat = fatList.toIntArray()
 
         val dir = readChain(dir0)
         val dbb = ByteBuffer.wrap(dir).order(ByteOrder.LITTLE_ENDIAN)
@@ -885,40 +915,62 @@ class Cfb(file: File) {
 
     private fun max0(v: Int) = if (v < 0) 0 else v
 
-    private fun sectorOffset(s: Int) = 512 + s * sectorSize
+    private fun sectorOffset(s: Int) = (s + 1L) * sectorSize
 
-    private fun readChain(first: Int): ByteArray {
-        val out = ByteArrayOutputStream()
-        var s = first
-        var guard = 0
-        while (s >= 0 && guard++ < 2_000_000) {
-            val off = sectorOffset(s)
-            if (off >= data.size) break
-            out.write(data, off, minOf(sectorSize, data.size - off))
-            s = if (s < fat.size) fat[s] else -2
+    private fun readChain(first: Int, length: Int? = null): ByteArray {
+        // 디렉터리처럼 크기가 주어지지 않은 스트림만 먼저 섹터 수를 센다.
+        val n = length ?: run {
+            var count = 0
+            var s = first
+            while (s >= 0) {
+                require(s in fat.indices && ++count <= fat.size) { "잘못된 OLE 섹터 연결입니다." }
+                s = fat[s]
+            }
+            Math.multiplyExact(count, sectorSize)
         }
-        return out.toByteArray()
+        require(n >= 0 && n.toLong() <= file.length())
+        val out = ByteArray(n)
+        var s = first
+        var pos = 0
+        RandomAccessFile(file, "r").use { raf ->
+            while (pos < n) {
+                require(s in fat.indices) { "잘못된 OLE 섹터입니다." }
+                raf.seek(sectorOffset(s))
+                var bytes = sectorSize
+                while (bytes < n - pos && fat[s] == s + 1 && s < fat.lastIndex) {
+                    s++
+                    bytes += sectorSize
+                }
+                bytes = minOf(bytes, n - pos)
+                raf.readFully(out, pos, bytes)
+                pos += bytes
+                s = fat[s]
+            }
+        }
+        return out
     }
 
     fun names(): Set<String> = entries.keys
 
     fun read(name: String): ByteArray? {
         val (start, size) = entries[name] ?: return null
+        require(size in 0..Int.MAX_VALUE.toLong())
         val n = size.toInt()
         if (size < cutoff) {
-            val out = ByteArrayOutputStream(n)
+            require(n <= miniStream.size)
+            val out = ByteArray(n)
             var s = start
-            var guard = 0
-            while (s >= 0 && guard++ < 2_000_000) {
+            var pos = 0
+            while (pos < n) {
+                require(s in miniFat.indices && s < miniStream.size / miniSectorSize)
                 val off = s * miniSectorSize
-                if (off >= miniStream.size) break
-                out.write(miniStream, off, minOf(miniSectorSize, miniStream.size - off))
-                s = if (s < miniFat.size) miniFat[s] else -2
+                val len = minOf(miniSectorSize, n - pos)
+                miniStream.copyInto(out, pos, off, off + len)
+                pos += len
+                s = miniFat[s]
             }
-            val b = out.toByteArray()
-            return if (b.size > n) b.copyOf(n) else b
+            return out
         }
-        val b = readChain(start)
-        return if (b.size > n) b.copyOf(n) else b
+        return readChain(start, n)
     }
 }

@@ -59,7 +59,7 @@ import java.util.Locale
 /** 첫 화면: 최근 파일 · 기기 전체 문서 · 폴더 탐색 */
 class MainActivity : AppCompatActivity() {
 
-    /** ⋮ ▸ 앱 정보 · 업데이트 */
+    /** ⋮ ▸ 앱 정보 (GitHub 배포판은 업데이트도. 배포판마다 다른 Updater: src/github, src/play) */
     private val updater by lazy { Updater(this) }
 
     private enum class Tab(val label: String, val icon: Int) {
@@ -191,7 +191,7 @@ class MainActivity : AppCompatActivity() {
         val target = thumbTarget
         if (uri != null && target != null) setImageThumb(target, uri)
     }
-    private val requestRead = registerForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
+    private val requestRead = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
 
     private val backCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -1254,7 +1254,7 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
             }
         } else {
-            requestRead.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+            requestRead.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE))
         }
     }
 
@@ -1508,13 +1508,13 @@ class MainActivity : AppCompatActivity() {
     private fun setPickMode(on: Boolean) {
         pickMode = on
         toolbar.subtitle = if (on) "새 탭에 열 문서를 고르세요" else null
-        // 휴대폰 세로처럼 좁으면 학교 로고와 앱 이름을 빼서 안내 글이 잘리지 않게
+        // 휴대폰 세로처럼 좁으면 로고와 앱 이름을 빼서 안내 글이 잘리지 않게
         val narrow = on && resources.configuration.screenWidthDp < 600
         if (narrow) {
             toolbar.logo = null
             toolbar.title = null
         } else {
-            toolbar.setLogo(R.drawable.logo_school)
+            toolbar.setLogo(R.drawable.logo_note)
             toolbar.setTitle(R.string.app_name)
         }
         // 고르기를 그만두는 것은 위 '새 탭'의 ×나 뒤로 가기로

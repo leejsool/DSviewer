@@ -93,6 +93,20 @@ object FileUtil {
     fun tempFile(ctx: Context, prefix: String, ext: String) =
         File(docsDir(ctx), "${prefix}_${System.currentTimeMillis()}.$ext")
 
+    /**
+     * 화면 가져오기가 만든 그림([tempFile]의 capture)인지. 뷰어는 다른 앱도 열 수 있어, 넘어온 경로를 그대로 믿으면
+     * 엉뚱한 파일을 읽거나 지울 수 있다
+     */
+    fun isCapture(docsDir: File, f: File): Boolean = try {
+        f.canonicalFile.parentFile == docsDir.canonicalFile && CAPTURE_NAME.matches(f.name)
+    } catch (e: java.io.IOException) {
+        false
+    }
+
+    fun isCapture(ctx: Context, f: File) = isCapture(docsDir(ctx), f)
+
+    private val CAPTURE_NAME = Regex("capture_\\d+\\.png")
+
     /** 하루 넘은 캐시 파일 정리 */
     fun cleanOld(ctx: Context) {
         val limit = System.currentTimeMillis() - 24L * 3600 * 1000

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 안드로이드 11까지: 자동 저장한 문서 사본과 필기 글자 색인은 구글 백업에 넣지 않는다 (data_extraction_rules.xml과 같게) -->
+<full-backup-content>
+    <exclude domain="file" path="drafts" />
+    <exclude domain="file" path="hw_index" />
+</full-backup-content>

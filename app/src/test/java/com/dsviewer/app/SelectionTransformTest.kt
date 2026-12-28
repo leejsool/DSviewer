@@ -59,6 +59,19 @@ class SelectionTransformTest {
 
     // ================= 끄는 만큼의 배율 =================
 
+    @Test fun grabbingAPaddedHandleStartsAtOriginalSize() {
+        val tiny = floatArrayOf(100f, 100f, 102f, 102f)
+        val points = listOf(76f to 78f, 124f to 76f, 77f to 124f, 126f to 126f,
+            101f to 78f, 101f to 126f, 76f to 101f, 124f to 101f)
+        for ((handle, point) in points.withIndex()) {
+            val (x, y) = point
+            val s = SelectionTransform.resizeSetup(handle, tiny, x, y)
+            assertEquals(listOf(1f, 1f), SelectionTransform.resizeScale(s, x, y, 1f, 1f).toList())
+        }
+        val corner = SelectionTransform.resizeSetup(3, tiny, 126f, 126f)
+        assertEquals(listOf(2f, 2f), SelectionTransform.resizeScale(corner, 152f, 152f, 1f, 1f).toList())
+    }
+
     @Test fun draggingTheCornerOutwardScalesBothAxesTheSame() {
         val s = SelectionTransform.resizeSetup(3, box)         // 기준 왼쪽 위 (100, 200), 시작 거리 hypot(200,60)
         val k = SelectionTransform.resizeScale(s, 100f + 400f, 200f + 120f, 1f, 1f)
@@ -130,6 +143,13 @@ class SelectionTransformTest {
     }
 
     // ================= 화면 좌표 =================
+
+    @Test fun minimumSizeOnlyPadsShortScreenDimensionsAndKeepsCenter() {
+        val line = floatArrayOf(10f, 20f, 60f, 22f)
+        val r = SelectionTransform.toScreen(line, 10f, 300f, 2f, 40f, 500f, 6f, 48f)
+        assertEquals(listOf(-6f, 118f, 106f, 166f), r.toList())
+        assertEquals(listOf(10f, 20f, 60f, 22f), line.toList())
+    }
 
     @Test fun screenRectUsesPagePositionScrollScaleAndPad() {
         // 쪽 위치 (10, 300), 배율 2, 스크롤 (40, 500), 여백 6

@@ -2,7 +2,8 @@
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24"
     android:tint="@color/icon_tint">
-    <!-- 일부분 가져오기: 점선 네모 틀과 한 귀퉁이의 선택 네모 -->
-    <path android:fillColor="@android:color/white"
-        android:pathData="M3,3h3v2H5v1H3zM8,3h3v2H8zM13,3h3v2h-3zM19,3h2v3h-2zM3,8h2v3H3zM3,13h2v3H3zM3,18h2v1h1v2H3zM8,19h3v2H8zM13,10h8v11h-8zM15,12v7h4v-7z" />
+    <!-- 점선 선택 영역과 포인터 -->
+    <path android:strokeColor="@android:color/white" android:strokeWidth="1.9"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M3,6V5Q3,3 5,3H6 M10,3H13 M17,3H18Q20,3 20,5V6 M20,10V11 M3,10V13 M3,17V18Q3,20 5,20H6 M10,20H11 M11,11L21.5,15L17,17L15,21.5Z M17,17L21,21" />
 </vector>

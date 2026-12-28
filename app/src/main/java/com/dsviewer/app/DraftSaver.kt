@@ -27,7 +27,7 @@ internal object DraftSaver {
 
     class Result(val saved: List<Saved>, val left: List<Left>)
 
-    /** 새 PDF를 두는 폴더 이름 (문서 폴더 안) */
+    /** 새 PDF를 두는 폴더 이름 (문서 폴더 안). 앱 이름이 GCDS note로 바뀐 뒤에도 전에 저장한 것과 흩어지지 않게 그대로 쓴다 */
     const val FOLDER = "DSnote"
 
     /**

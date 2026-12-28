@@ -122,6 +122,10 @@ class CalcEngine {
     /** 지금 보이는 값 (복사·메모리에 쓴다). 오류면 null */
     fun currentValue(): Double? = if (error != null) null else current()
 
+    /** 연산식·결과·메모리 값은 제외하고 직접 입력한 수 하나만 확인한다. */
+    internal fun isStandaloneEntry(text: String): Boolean =
+        typing && pending && error == null && toks.isEmpty() && entry == text
+
     private fun current(): Double = if (typing) parseEntry() else value
 
     private fun parseEntry(): Double =

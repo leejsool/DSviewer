@@ -10,7 +10,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import java.io.File
-import java.io.FileOutputStream
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -29,7 +28,7 @@ class HRenderer(private val doc: HDoc) {
     private val fonts = HFonts(doc)
 
     // ---- 출력 상태 ----
-    private var pdf: PdfDocument? = null
+    private var pdf: HPageWriter? = null
     private var page: PdfDocument.Page? = null
     private var canvas: Canvas? = null
     private var dry = false
@@ -40,7 +39,6 @@ class HRenderer(private val doc: HDoc) {
     private class PageLimit : RuntimeException()
     /** 하이퍼링크 글자 자리 (쪽을 다 그린 뒤 PDF에 링크 주석으로 단다). 앞쪽만 그리는 썸네일에서는 모으지 않는다 */
     private val linkBoxes = ArrayList<LinkBox>()
-    private val linkSpans = java.util.IdentityHashMap<HPara, List<HLinks.Span>>()
     private val linkMatrix = android.graphics.Matrix()
     /** 제목(개요) 문단 자리: 변환한 PDF의 목차(탐색 창)로 단다 */
     private val outlines = ArrayList<OutlineEntry>()
@@ -53,6 +51,10 @@ class HRenderer(private val doc: HDoc) {
     private var bodyTop = 0f
     private var bodyWidth = 0f
     private var bodyHeight = 0f
+    private var column = 0
+    private var columnWidth = 0f
+    private val columnLeft get() = bodyLeft + column * (columnWidth + u(pd.columns.gap))
+    private val hasColumnContent get() = lastVert != Int.MIN_VALUE
 
     // ---- 쪽 나눔 판단 ----
     private var lastVert = Int.MIN_VALUE
@@ -87,7 +89,7 @@ class HRenderer(private val doc: HDoc) {
     private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
     /** 썸네일처럼 앞쪽만 필요하면 [maxPages]쪽까지만 그린다 (전체 쪽 수 세기도 건너뜀) */
-    fun render(out: File, maxPages: Int = 0) {
+    fun render(out: File, maxPages: Int = 0, batchOutput: Boolean = false) {
         pageLimit = maxPages
         linkBoxes.clear()
         outlines.clear()
@@ -98,18 +100,16 @@ class HRenderer(private val doc: HDoc) {
             totalPages = pageCount
         }
         dry = false
-        val doc = PdfDocument()
-        pdf = doc
-        try {
+        HPageWriter(out, batchOutput).use { writer ->
+            pdf = writer
             try {
                 runAll()
             } catch (e: PageLimit) {
                 // 필요한 쪽까지 그렸다
+            } finally {
+                pdf = null
             }
-            FileOutputStream(out).use { doc.writeTo(it) }
-        } finally {
-            doc.close()
-            pdf = null
+            writer.write()
         }
         // 하이퍼링크: 글자가 놓인 자리에 링크 주석을 단다 (눌러서 열 수 있게)
         if (linkBoxes.isNotEmpty()) LinkWriter.add(out, ArrayList(linkBoxes))
@@ -161,6 +161,7 @@ class HRenderer(private val doc: HDoc) {
         bodyLeft = u(pd.left + pd.gutter)
         bodyTop = u(pd.top + pd.header)
         bodyWidth = u(pd.width - pd.left - pd.right - pd.gutter)
+        columnWidth = columnWidth(pd.columns)
         bodyHeight = u(pd.height - pd.top - pd.bottom - pd.header - pd.footer)
         startPage()
         for ((i, para) in s.paras.withIndex()) {
@@ -179,9 +180,7 @@ class HRenderer(private val doc: HDoc) {
             page = pg
             canvas = pg.canvas
         }
-        lastVert = Int.MIN_VALUE
-        lastVertSize = 0
-        lastBottomVert = 0
+        startColumn(0)
         pageHasContent = false
         hideHeader = false
         hideFooter = false
@@ -189,10 +188,18 @@ class HRenderer(private val doc: HDoc) {
     }
 
     private fun finishPage() {
+        canvas?.let { c ->
+            pd.border?.let { b ->
+                drawBorder(c, RectF(bodyLeft - u(b.left), bodyTop - u(b.top),
+                    bodyLeft + bodyWidth + u(b.right), bodyTop + bodyHeight + u(b.bottom)), b.fill)
+            }
+            drawSeparators(c, pd.columns)
+            pd.backgroundColumns?.let { drawSeparators(c, it) }
+        }
         drawFootnotes()
         drawHeaderFooter()
         if (!dry) {
-            pdf!!.finishPage(page)
+            pdf!!.finishPage(page!!)
             page = null
             canvas = null
         }
@@ -203,6 +210,29 @@ class HRenderer(private val doc: HDoc) {
     private fun newPage() {
         finishPage()
         startPage()
+    }
+
+    private fun columnWidth(cols: HCtrl.Columns): Float =
+        ((bodyWidth - (cols.count - 1) * u(cols.gap)) / cols.count).coerceAtLeast(1f)
+
+    private fun drawSeparators(c: Canvas, cols: HCtrl.Columns) {
+        if (!cols.separator.visible) return
+        val step = columnWidth(cols) + u(cols.gap)
+        for (i in 1 until cols.count) {
+            val x = bodyLeft + i * step - u(cols.gap) / 2
+            drawLine(c, x, bodyTop, x, bodyTop + bodyHeight, cols.separator)
+        }
+    }
+
+    private fun startColumn(index: Int) {
+        column = index
+        lastVert = Int.MIN_VALUE
+        lastVertSize = 0
+        lastBottomVert = 0
+    }
+
+    private fun nextColumn() {
+        if (column + 1 < pd.columns.count) startColumn(column + 1) else newPage()
     }
 
     private fun applyCtrl(c: HCtrl) {
@@ -300,16 +330,17 @@ class HRenderer(private val doc: HDoc) {
         // 본문 마지막 줄 바로 뒤에서 시작 (자리가 없으면 다음 쪽)
         var y = (if (pageHasContent) bodyTop + u(lastBottomVert) else bodyTop) + u(shape.above)
         if (y + 40f > bottom) {
-            newPage()
-            y = bodyTop + u(shape.above)
+            nextColumn()
+            y = bodyTop
+        } else {
+            if (shape.lineVisible) canvas?.let { c ->
+                linePaint.color = shape.lineColor
+                linePaint.strokeWidth = max(0.3f, shape.lineWidth)
+                linePaint.pathEffect = null
+                c.drawLine(columnLeft, y, columnLeft + min(columnWidth, noteLineLength(shape)), y, linePaint)
+            }
+            y += u(shape.below)
         }
-        if (shape.lineVisible) canvas?.let { c ->
-            linePaint.color = shape.lineColor
-            linePaint.strokeWidth = max(0.3f, shape.lineWidth)
-            linePaint.pathEffect = null
-            c.drawLine(bodyLeft, y, bodyLeft + noteLineLength(shape), y, linePaint)
-        }
-        y += u(shape.below)
         pageHasContent = true
         for (n in notes) {
             currentNote = n
@@ -322,7 +353,7 @@ class HRenderer(private val doc: HDoc) {
                 val ps = paraShape(p.paraShapeId)
                 for (item in p.items) if (item is PItem.Ctrl) applyCtrl(item.ctrl)
                 val segs = if (p.lineSegs.isNotEmpty() && segsValid(p, p.lineSegs)) p.lineSegs
-                else layoutLines(p, ps, h(bodyWidth), cursor + ps.prev)
+                else layoutLines(p, ps, h(columnWidth), cursor + ps.prev)
                 val prefix = headingPrefix(ps, p)
                 for (i in segs.indices) {
                     val seg = segs[i]
@@ -331,7 +362,7 @@ class HRenderer(private val doc: HDoc) {
                         if (ownBreak) {
                             base = contentBottom - u(seg.vertPos)
                         } else {
-                            newPage()
+                            nextColumn()
                             pageHasContent = true
                             base = bodyTop - u(seg.vertPos)
                         }
@@ -340,16 +371,16 @@ class HRenderer(private val doc: HDoc) {
                     prevVert = seg.vertPos
                     var top = base + u(seg.vertPos)
                     if (top + u(seg.vertSize) > bottom + 2f && top > bodyTop + 1f) {
-                        newPage()
+                        nextColumn()
                         pageHasContent = true
                         base = bodyTop - u(seg.vertPos)
                         top = bodyTop
                         ownBreak = true
                     }
-                    if (i == 0) drawFloating(p, top, bodyLeft, bodyWidth, behind = true)
-                    drawSegment(p, ps, segs, i, bodyLeft, top, if (i == 0) prefix else null, allowSplit = false)
-                    if (i == 0) drawFloating(p, top, bodyLeft, bodyWidth, behind = false)
-                    contentBottom = top + u(seg.vertSize + seg.spacing)
+                    if (i == 0) drawFloating(p, top, columnLeft, columnWidth, behind = true)
+                    drawSegment(p, ps, segs, i, columnLeft, top, if (i == 0) prefix else null, allowSplit = false)
+                    if (i == 0) drawFloating(p, top, columnLeft, columnWidth, behind = false)
+                    contentBottom = top + u(seg.vertSize)
                 }
                 segs.lastOrNull()?.let { cursor = max(cursor, it.vertPos + it.vertSize + it.spacing + ps.next) }
             }
@@ -374,7 +405,7 @@ class HRenderer(private val doc: HDoc) {
             if (j > from && p.pageBreak) return
             if (p.lineSegs.isNotEmpty() && segsValid(p, p.lineSegs)) return
             val ps = paraShape(p.paraShapeId)
-            val segs = layoutLines(p, ps, h(bodyWidth), vert + ps.prev)
+            val segs = layoutLines(p, ps, h(columnWidth), vert + ps.prev)
             if (segs.isEmpty()) return
             val tbl = tableOnly(p)
             val keep = ps.keepNext && tbl == null && j + 1 < paras.size
@@ -386,7 +417,7 @@ class HRenderer(private val doc: HDoc) {
                 else -> first.vertPos + first.vertSize
             }
             if (needEnd > bodyH) {
-                newPage()
+                nextColumn()
                 return
             }
             if (!keep) return
@@ -412,12 +443,13 @@ class HRenderer(private val doc: HDoc) {
         val ps = paraShape(para.paraShapeId)
         for (item in para.items) if (item is PItem.Ctrl) applyCtrl(item.ctrl)
         if (para.pageBreak && pageHasContent) newPage()
+        else if (para.columnBreak && hasColumnContent) nextColumn()
 
         var segs = para.lineSegs
         val fallback = segs.isEmpty() || !segsValid(para, segs)
         if (fallback) {
-            val start = if (pageHasContent) lastBottomVert else 0
-            segs = layoutLines(para, ps, h(bodyWidth), start + if (pageHasContent) ps.prev else 0)
+            val start = if (hasColumnContent) lastBottomVert + ps.prev else 0
+            segs = layoutLines(para, ps, h(columnWidth), start)
         }
         val prefix = headingPrefix(ps, para)
         var anchorTop = Float.NaN
@@ -428,16 +460,16 @@ class HRenderer(private val doc: HDoc) {
             var vp = seg.vertPos + shift
             if (fallback) {
                 // 쪽에 다 못 들어가는 표는 이 쪽에서 시작해 쪽 끝에서 나눈다 (첫 행이 들어갈 자리가 있으면)
-                val splitTable = pageHasContent && vp + seg.vertSize > bodyH && isTableLine(para, segs, i) &&
+                val splitTable = hasColumnContent && vp + seg.vertSize > bodyH && isTableLine(para, segs, i) &&
                     tableOnly(para)?.let { it.pageBreak != "NONE" && bodyH - vp >= tableMin(it) } == true
-                if (pageHasContent && vp + seg.vertSize > bodyH && !splitTable) {
-                    newPage()
+                if (hasColumnContent && vp + seg.vertSize > bodyH && !splitTable) {
+                    nextColumn()
                     shift = -seg.vertPos
                     vp = 0
                 }
-            } else if (pageHasContent && (vp < lastVert || (i == 0 && vp == lastVert && lastVertSize > 0))) {
-                // 앞 줄보다 위(또는 앞 문단과 같은 위치)에서 시작하면 한글이 다음 쪽으로 넘긴 것
-                newPage()
+            } else if (hasColumnContent && (vp < lastVert || (i == 0 && vp == lastVert && lastVertSize > 0))) {
+                // 저장된 세로 위치도 각 단의 맨 위에서 다시 시작한다.
+                nextColumn()
             }
             lastVertSize = seg.vertSize
             lastVert = vp
@@ -445,10 +477,10 @@ class HRenderer(private val doc: HDoc) {
             if (i == 0) {
                 if (para.outlineLevel >= 0) noteOutline(para, ps, prefix, top)
                 anchorTop = top
-                drawFloating(para, top, bodyLeft, bodyWidth, behind = true)
+                drawFloating(para, top, columnLeft, columnWidth, behind = true)
             }
             splitTableBottom = -1
-            drawSegment(para, ps, segs, i, bodyLeft, top, if (i == 0) prefix else null, allowSplit = true)
+            drawSegment(para, ps, segs, i, columnLeft, top, if (i == 0) prefix else null, allowSplit = true)
             pageHasContent = true
             if (fallback && splitTableBottom >= 0) {
                 // (직접 나눈 줄) 표가 여러 쪽에 나뉘었다: 다음 줄은 마지막 쪽의 표 아래에서
@@ -459,7 +491,7 @@ class HRenderer(private val doc: HDoc) {
             } else lastBottomVert = max(lastBottomVert, vp + seg.vertSize + seg.spacing)
         }
         if (fallback) lastBottomVert += ps.next
-        if (!anchorTop.isNaN()) drawFloating(para, anchorTop, bodyLeft, bodyWidth, behind = false)
+        if (!anchorTop.isNaN()) drawFloating(para, anchorTop, columnLeft, columnWidth, behind = false)
     }
 
     /** 제목 문단이 놓인 쪽과 높이를 적어 둔다 (그린 뒤 PDF 목차가 된다) */
@@ -677,7 +709,13 @@ class HRenderer(private val doc: HDoc) {
                     is PItem.Obj -> it.charShapeId
                     is PItem.Ctrl -> it.charShapeId
                 }
-            } ?: 0
+            } ?: para.endCharShape ?: 0
+
+    private fun numberShape(ps: ParaShape): Int? {
+        if (ps.headingType != "NUMBER" && ps.headingType != "OUTLINE") return null
+        val id = if (ps.headingType == "OUTLINE" && ps.headingIdRef == 0) 1 else ps.headingIdRef
+        return doc.numberings[id]?.charShapeIds?.getOrNull(ps.headingLevel)?.takeIf { it >= 0 }
+    }
 
     private fun drawSegment(
         para: HPara, ps: ParaShape, segs: List<LineSeg>, i: Int,
@@ -688,7 +726,7 @@ class HRenderer(private val doc: HDoc) {
         val pieces = buildPieces(para, seg.textPos, to)
         if (prefix != null) {
             val pre = ArrayList<Piece>()
-            charPieces(prefix, firstCharShape(para), -1, pre)
+            charPieces(prefix, numberShape(ps) ?: firstCharShape(para), -1, pre)
             if (ps.prefixTab && ps.indent < 0) {
                 // 번호 뒤를 내어쓰기 자리까지 띄운다 (자리가 모자라면 빈칸 하나)
                 val used = pre.sumOf { it.width.toDouble() }.toFloat()
@@ -709,7 +747,8 @@ class HRenderer(private val doc: HDoc) {
 
         // 뒤쪽 공백/줄바꿈은 정렬 폭에서 제외
         var lastVisible = pieces.size - 1
-        while (lastVisible >= 0 && (pieces[lastVisible].space || pieces[lastVisible].kind == Piece.BREAK)) lastVisible--
+        while (lastVisible >= 0 && (pieces[lastVisible].space || pieces[lastVisible].kind == Piece.BREAK ||
+                (para.endCharShape != null && pieces[lastVisible].kind == Piece.TAB && pieces[lastVisible].leader == "NONE"))) lastVisible--
         var natural = 0f
         var spaces = 0
         var chars = 0
@@ -830,7 +869,8 @@ class HRenderer(private val doc: HDoc) {
      * 자리는 지금 캔버스 변환(옮김·크기·돌림)을 거친 쪽 좌표로 적는다
      */
     private fun collectLinks(c: Canvas, para: HPara, pieces: List<Piece>, baseline: Float) {
-        val spans = linkSpans.getOrPut(para) { HLinks.spans(para.items, para.textLength) }
+        if (para.items.none { it is PItem.Ctrl && it.ctrl is HCtrl.FieldBegin }) return
+        val spans = HLinks.spans(para.items, para.textLength)
         if (spans.isEmpty()) return
         var cur: HLinks.Span? = null
         var l = 0f
@@ -908,14 +948,34 @@ class HRenderer(private val doc: HDoc) {
                 vert += box
                 return
             }
-            val hh = max(th, oh).let { if (it == 0) defaultH else it }
+            // 한글은 글자처럼 놓인 큰 수식·표에도 글자 크기를 기준으로 줄 간격을 더한다.
+            // 수식의 기준선 위와 아래를 따로 재야 분수와 옆 글자의 기준선이 맞는다.
+            var text = th
+            var ascent = 0
+            var descent = 0
+            if (para.endCharShape != null) {
+                if (from == 0) numberShape(ps)?.let { text = max(text, fonts.charShape(it).height) }
+                for (k in from until until) {
+                    val eq = pieces[k].obj as? HEquation ?: continue
+                    text = max(text, eq.baseUnit)
+                    val above = (eq.height * (eq.baseLine / 100f)).roundToInt()
+                    ascent = max(ascent, eq.outTop + above)
+                    descent = max(descent, eq.outBottom + eq.height - above)
+                }
+                if (text == 0) text = defaultH
+            }
+            val normal = (text * 0.85f).roundToInt()
+            val baseline = max(normal, ascent)
+            val hh = max(oh, baseline + max(text - normal, descent)).let { if (it == 0) defaultH else it }
+            val spacingBase = if (para.endCharShape != null) text else hh
             val spacing = when (ps.lineSpacingType) {
                 "FIXED" -> max(0, ps.lineSpacing - hh)
                 "BETWEEN_LINES" -> ps.lineSpacing
                 "AT_LEAST" -> max(0, ps.lineSpacing - hh)
-                else -> hh * (ps.lineSpacing - 100) / 100
+                else -> spacingBase * (ps.lineSpacing - 100) / 100
             }
-            result.add(LineSeg(textPos, vert, hh, hh, (hh * 0.85f).roundToInt(), spacing, ps.left, widthHwp - ps.left - ps.right, 0))
+            val base = if (ascent > 0) baseline else (hh * 0.85f).roundToInt()
+            result.add(LineSeg(textPos, vert, hh, hh, base, spacing, ps.left, widthHwp - ps.left - ps.right, 0))
             vert += hh + spacing
         }
 
@@ -938,7 +998,7 @@ class HRenderer(private val doc: HDoc) {
                 lineStart = k + 1; w = 0f; lastBreak = -1; k++
                 continue
             }
-            if (w + pc.width > avail && k > lineStart && !pc.space) {
+            if (w + pc.width > avail && k > lineStart && !pc.space && !(para.endCharShape != null && pc.kind == Piece.TAB)) {
                 val cut = if (lastBreak > lineStart) lastBreak else k
                 addLine(lineStart, cut)
                 lineStart = cut
@@ -947,7 +1007,7 @@ class HRenderer(private val doc: HDoc) {
                 lastBreak = -1
             }
             w += pc.width
-            if (pc.space) lastBreak = k + 1
+            if (pc.space || (para.endCharShape != null && pc.kind == Piece.TAB)) lastBreak = k + 1
             k++
         }
         if (lineStart < pieces.size || result.isEmpty()) addLine(lineStart, pieces.size)
@@ -1122,6 +1182,7 @@ class HRenderer(private val doc: HDoc) {
         } else 0
         var pos = 0
         var top = y
+        val offsetX = x - columnLeft
         while (pos < total) {
             // 이어지는 쪽에는 제목 행을 다시 그린다
             val repeat = headerRows > 0 && pos >= rb[headerRows]
@@ -1131,18 +1192,18 @@ class HRenderer(private val doc: HDoc) {
             if (end <= pos) {
                 // 이 쪽에는 한 줄도 못 놓는다: 쪽 중간이면 새 쪽에서 다시, 쪽 맨 위면 억지로 자른다
                 if (top > bodyTop + 1f) {
-                    newPage()
+                    nextColumn()
                     top = bodyTop
                     continue
                 }
                 end = min(total, pos + max(h(room), h(12f)))
             }
-            if (repeat) drawTableRows(t, cb, rb, 0, rb[headerRows], x, top)
-            drawTableRows(t, cb, rb, pos, end, x, top + headerH)
+            if (repeat) drawTableRows(t, cb, rb, 0, rb[headerRows], columnLeft + offsetX, top)
+            drawTableRows(t, cb, rb, pos, end, columnLeft + offsetX, top + headerH)
             val usedBottom = top + headerH + u(end - pos)
             pos = end
             if (pos < total) {
-                newPage()
+                nextColumn()
                 top = bodyTop
             } else {
                 // 표가 끝난 쪽에서, 다음 문단이 표 아래에 이어지도록 기준 위치를 조정
@@ -1321,6 +1382,7 @@ class HRenderer(private val doc: HDoc) {
                 )
             } else null
             c.drawBitmap(bmp, src, r, bmpPaint)
+            pdf?.recordImage(bmp.allocationByteCount)
             bmp.recycle()
         } else {
             // 표시할 수 없는 그림 형식 (WMF/EMF 등): 빈 자리로 둔다
@@ -1331,15 +1393,26 @@ class HRenderer(private val doc: HDoc) {
 
     private fun decodeImage(binId: String, r: RectF): Bitmap? {
         val bytes = try { doc.binLoader(binId) } catch (e: Throwable) { null } ?: return null
+        var compressed = binId in doc.deflatedBins
+        fun decode(options: BitmapFactory.Options): Bitmap? = try {
+            if (compressed) withHwpStream(bytes, true) { BitmapFactory.decodeStream(it, null, options) }
+            else BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        } catch (_: Exception) { null }
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        decode(opts)
+        // 일부 파일은 압축 표시와 달리 원본 그림을 그대로 넣는다.
+        if (compressed && (opts.outWidth <= 0 || opts.outHeight <= 0)) {
+            compressed = false
+            decode(opts)
+        }
         if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
         // 약 220dpi 정도면 충분
         val targetW = max(64f, r.width() * 3f)
         var sample = 1
-        while (opts.outWidth / (sample * 2) >= targetW) sample *= 2
+        while (opts.outWidth / (sample * 2) >= targetW ||
+            (opts.outWidth / sample).toLong() * (opts.outHeight / sample) > 4_000_000L) sample *= 2
         val o2 = BitmapFactory.Options().apply { inSampleSize = sample }
-        return try { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o2) } catch (e: OutOfMemoryError) { null }
+        return try { decode(o2) } catch (e: OutOfMemoryError) { null }
     }
 
     private fun strokeRect(c: Canvas, r: RectF, ls: LineStyle) {

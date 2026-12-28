@@ -57,11 +57,36 @@ internal object FeedbackForm {
     fun submitUrl(formId: String) = "https://docs.google.com/forms/d/e/$formId/formResponse"
 
     /** 앱 버전·기기 정보 한 줄 (문서 내용·파일 이름은 담지 않는다) */
-    fun info(versionName: String, versionCode: Long, model: String, android: String, crash: String?): String =
-        buildString {
-            append("DSnote $versionName ($versionCode) / $model / Android $android")
-            if (!crash.isNullOrBlank()) append("\n\n[최근 오류 기록]\n").append(crash.trim())
+    fun device(versionName: String, versionCode: Long, model: String, android: String): String =
+        "GCDS note $versionName ($versionCode) / $model / Android $android"
+
+    /** 함께 보낼 정보. 고르지 않은 것은 null로 주면 빠진다 (둘 다 안 고르면 빈 글) */
+    fun info(device: String?, crash: String?): String = listOfNotNull(
+        device,
+        crash?.takeIf { it.isNotBlank() }?.let { "[최근 오류 기록]\n" + hidePrivate(it.trim()) },
+    ).joinToString("\n\n")
+
+    /**
+     * 오류 기록에서 파일 이름·문서 내용이 섞일 수 있는 곳을 지운다 ('문서 내용과 파일 이름은 보내지 않습니다'를 지키려고).
+     * 시각, 오류 종류, 오류가 난 코드 줄만 남긴다. 오류 설명은 숫자뿐인 정해진 글([SAFE])일 때만 남기고,
+     * 나머지와 여러 줄짜리 설명의 다음 줄은 버린다 (어떤 종류의 오류든 설명에 내용이 섞일 수 있다)
+     */
+    fun hidePrivate(trace: String): String = trace.lines().mapNotNull { line ->
+        val header = HEADER.matchEntire(line)
+        when {
+            STAMP.matches(line) || FRAME.matches(line) -> line
+            header == null -> null
+            header.groupValues[3].isEmpty() || SAFE.matches(header.groupValues[3]) -> line
+            else -> header.groupValues[1] + header.groupValues[2] + ": (내용 지움)"
         }
+    }.joinToString("\n")
+
+    private val STAMP = Regex("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}")
+    /** `at 묶음.클래스.함수(파일.kt:12)`, `... 12 more` (앞에 탭) */
+    private val FRAME = Regex("\\s+(at [\\w.$<>/@-]+\\([\\w.$ :-]*\\)|\\.\\.\\. \\d+ more)")
+    /** `Caused by: 묶음.오류: 설명` → 앞말, 오류 종류, 설명 */
+    private val HEADER = Regex("(\\s*(?:Caused by: |Suppressed: )?)([a-z]\\w*(?:\\.[\\w$]+)*\\.[\\w$]*(?:Exception|Error|Throwable)[\\w$]*)(?:: ?(.*))?")
+    private val SAFE = Regex("(Index:? -?\\d+ out of bounds for length \\d+|Index: \\d+, Size: \\d+|length=\\d+; index=-?\\d+|divide by zero)")
 
     /** 너무 길면 설문 칸에 못 들어가므로 앞쪽만 */
     fun clip(s: String, max: Int) = if (s.length <= max) s else s.take(max) + "…"
@@ -74,22 +99,23 @@ internal object CrashLog {
 
     fun install(ctx: Context) {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
-        val dir = ctx.filesDir
+        val dir = ctx.noBackupFilesDir  // 구글 백업에 들어가지 않는 곳
+        File(ctx.filesDir, FILE).delete()  // 1.2.3까지는 설명을 지우지 않은 채 여기에 남겼다
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try {
                 val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.KOREA).format(Date())
                 val trace = android.util.Log.getStackTraceString(e)
-                File(dir, FILE).writeText("$stamp\n${trace.take(MAX)}")
+                File(dir, FILE).writeText("$stamp\n${FeedbackForm.hidePrivate(trace).take(MAX)}")
             } catch (_: Throwable) {
             }
             previous?.uncaughtException(t, e)
         }
     }
 
-    fun read(ctx: Context): String? = File(ctx.filesDir, FILE).takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() }
+    fun read(ctx: Context): String? = File(ctx.noBackupFilesDir, FILE).takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() }
 
     fun clear(ctx: Context) {
-        File(ctx.filesDir, FILE).delete()
+        File(ctx.noBackupFilesDir, FILE).delete()
     }
 }
 
@@ -160,10 +186,14 @@ class Feedback(private val activity: AppCompatActivity) {
                 return@setOnClickListener
             }
             val kind = kinds[group.indexOfChild(group.findViewById(group.checkedRadioButtonId)).coerceAtLeast(0)]
-            val info = if (withInfo.isChecked || withCrash.isChecked) FeedbackForm.info(
-                versionName(), versionCode(), "${Build.MANUFACTURER} ${Build.MODEL}", Build.VERSION.RELEASE,
-                if (withCrash.isChecked && crash != null) FeedbackForm.clip(crash, 4000) else null,
-            ) else ""
+            // 오류 기록이 없으면 그 칸은 숨겨져 있을 뿐 켜진 상태라, 기록이 있는지도 함께 본다
+            val sendCrash = crash != null && withCrash.isChecked
+            val info = FeedbackForm.info(
+                device = if (withInfo.isChecked) FeedbackForm.device(
+                    versionName(), versionCode(), "${Build.MANUFACTURER} ${Build.MODEL}", Build.VERSION.RELEASE,
+                ) else null,
+                crash = if (sendCrash) FeedbackForm.clip(crash.orEmpty(), 4000) else null,
+            )
             val body = FeedbackForm.encode(
                 listOf(
                     FeedbackConfig.ENTRY_KIND to kind,
@@ -176,7 +206,7 @@ class Feedback(private val activity: AppCompatActivity) {
             activity.lifecycleScope.launch {
                 val ok = withContext(Dispatchers.IO) { post(body) }
                 if (ok) {
-                    if (withCrash.isChecked) CrashLog.clear(activity)
+                    if (sendCrash) CrashLog.clear(activity)
                     Toast.makeText(activity, "보냈습니다. 고맙습니다!", Toast.LENGTH_LONG).show()
                     dialog.dismiss()
                 } else {
