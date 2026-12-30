@@ -27,7 +27,6 @@ class HwpxReader private constructor(private val zip: ZipFile) {
         }
 
         private val LANG_ATTRS = arrayOf("hangul", "latin", "hanja", "japanese", "other", "symbol", "user")
-        private val FULL_WIDTH_FACES = listOf("굴림", "돋움", "바탕", "궁서", "명조", "중고딕")
         private val LANG_NAMES = arrayOf("HANGUL", "LATIN", "HANJA", "JAPANESE", "OTHER", "SYMBOL", "USER")
     }
 
@@ -173,9 +172,7 @@ class HwpxReader private constructor(private val zip: ZipFile) {
         cs.height = p.int("height", 1000)
         cs.color = parseColor(p.attr("textColor")) ?: 0xFF000000.toInt()
         cs.shadeColor = parseColor(p.attr("shadeColor"))?.takeIf { it != 0xFFFFFFFF.toInt() }
-        cs.hangulWidths = true
-        // '글꼴에 어울리는 빈칸'을 켜지 않은 글자는 빈칸이 글자 크기의 절반 (한글 기본값)
-        if (!p.bool("useFontSpace")) cs.spaceEm = 0.5f
+        val fontSpace = p.bool("useFontSpace")
         p.children { name ->
             when (name) {
                 "fontRef" -> for (i in 0 until Lang.COUNT) {
@@ -209,8 +206,7 @@ class HwpxReader private constructor(private val zip: ZipFile) {
             }
             p.skipTree()
         }
-        // 한글이 글자 크기와 같은 폭인 글꼴이면, 조금 좁은 기기 글꼴(0.92)을 그 폭에 맞춘다
-        if (FULL_WIDTH_FACES.any { fontFaces[Lang.HANGUL].getOrNull(cs.faceIds[Lang.HANGUL])?.contains(it) == true }) cs.eaExtraEm = 0.08f
+        cs.useHangulWidths(fontFaces[Lang.HANGUL].getOrNull(cs.faceIds[Lang.HANGUL]), fontSpace)
         charShapes[id] = cs
     }
 

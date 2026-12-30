@@ -57,6 +57,19 @@ class CharShape(
     var eaExtraEm = 0f
     /** 한글 방식 글자 폭: 자간은 글자 폭에 대한 비율이고(글자 크기 비율이 아님), 빈칸·한글 폭도 장평을 따른다 */
     var hangulWidths = false
+
+    /** 한글 문서(HWP/HWPX)의 글자 폭 규칙을 켠다. [face]: 한글 글꼴 이름, [fontSpace]: '글꼴에 어울리는 빈칸' */
+    fun useHangulWidths(face: String?, fontSpace: Boolean) {
+        hangulWidths = true
+        // '글꼴에 어울리는 빈칸'을 켜지 않은 글자는 빈칸이 글자 크기의 절반 (한글 기본값)
+        spaceEm = if (fontSpace) 0f else 0.5f
+        // 한글이 글자 크기와 같은 폭인 글꼴이면, 조금 좁은 기기 글꼴(0.92)을 그 폭에 맞춘다
+        eaExtraEm = if (face != null && FULL_WIDTH_FACES.any { face.contains(it) }) 0.08f else 0f
+    }
+
+    private companion object {
+        val FULL_WIDTH_FACES = listOf("굴림", "돋움", "바탕", "궁서", "명조", "중고딕")
+    }
 }
 
 enum class Align { JUSTIFY, LEFT, RIGHT, CENTER, DISTRIBUTE, DISTRIBUTE_SPACE }
