@@ -622,6 +622,8 @@ class HRenderer(private val doc: HDoc) {
         val rise: Float = 0f,
         /** 이 조각이 가리키는 각주/미주 */
         val note: HCtrl.Note? = null,
+        /** 글꼴 대신 직접 그리는 기호 */
+        val mark: HSymbols.Mark? = null,
     ) {
         var x = 0f
 
@@ -645,9 +647,10 @@ class HRenderer(private val doc: HDoc) {
                 else -> {
                     val isSpace = c == ' ' || c == ' ' || c == ' ' || c == '　'
                     val shown = HSymbols.display(c)
-                    val lang = if (isSpace) Lang.LATIN else Lang.of(shown)
+                    val mark = HSymbols.mark(c)
+                    val lang = if (isSpace) Lang.LATIN else if (mark != null) Lang.HANGUL else Lang.of(shown)
                     val paint = fonts.paint(csId, lang)
-                    val s = when (c) {
+                    val s = if (mark == HSymbols.Mark.RING) "○" else when (c) {
                         ' ' -> " "
                         ' ' -> " "
                         else -> if (shown != c) shown.toString() else text.substring(i, i + n).let {
@@ -660,7 +663,7 @@ class HRenderer(private val doc: HDoc) {
                         cs.eaExtraEm != 0f && (lang == Lang.HANGUL || lang == Lang.HANJA) -> paint.measureText(s) + paint.textSize * cs.eaExtraEm
                         else -> paint.measureText(s)
                     }
-                    out.add(Piece(pos, Piece.CHAR, s, paint, csId, lang, width = w, space = isSpace))
+                    out.add(Piece(pos, Piece.CHAR, s, paint, csId, lang, width = w, space = isSpace, mark = mark))
                 }
             }
             i += n
@@ -854,7 +857,8 @@ class HRenderer(private val doc: HDoc) {
             when (pc.kind) {
                 Piece.CHAR -> if (c != null && !pc.space) {
                     val shift = fonts.baselineShift(pc.csId, pc.lang) + pc.rise
-                    c.drawText(pc.text!!, pc.x, baseline - shift, pc.paint!!)
+                    if (pc.mark != null) drawMark(c, pc.mark, pc.x, baseline - shift, pc.paint!!)
+                    else c.drawText(pc.text!!, pc.x, baseline - shift, pc.paint!!)
                 }
                 Piece.OBJ -> {
                     val o = pc.obj!!
@@ -898,6 +902,24 @@ class HRenderer(private val doc: HDoc) {
                 linePaint.pathEffect = null
                 val sy = baseline - size * 0.32f
                 c.drawLine(pc.x, sy, pc.x + pc.width, sy, linePaint)
+            }
+        }
+    }
+
+    /** 가운데 점·그림자 동그라미를 한글에서 보이는 크기와 자리로 그린다 (글자 칸 가운데) */
+    private fun drawMark(c: Canvas, mark: HSymbols.Mark, x: Float, y: Float, p: Paint) {
+        val em = p.textSize
+        val cx = x + em * p.textScaleX / 2f
+        val cy = y - em * 0.38f
+        fillPaint.color = p.color
+        when (mark) {
+            HSymbols.Mark.DOT -> c.drawCircle(cx, cy, em * 0.09f, fillPaint)
+            HSymbols.Mark.RING -> {
+                val path = android.graphics.Path()
+                path.fillType = android.graphics.Path.FillType.EVEN_ODD
+                path.addCircle(cx, cy, em * 0.40f, android.graphics.Path.Direction.CW)
+                path.addCircle(cx - em * 0.05f, cy - em * 0.05f, em * 0.31f, android.graphics.Path.Direction.CW)
+                c.drawPath(path, fillPaint)
             }
         }
     }
@@ -1220,18 +1242,21 @@ class HRenderer(private val doc: HDoc) {
         } else 0
         var pos = 0
         var top = y
+        // 글자처럼 놓이지 않은 표는 이어지는 쪽에서도 바깥 여백만큼 띄운다
+        val contTop = bodyTop + if (t.treatAsChar) 0f else u(t.outTop)
+        val pageRoom = h(bottom - contTop) - rb[headerRows]
         val offsetX = x - columnLeft
         while (pos < total) {
             // 이어지는 쪽에는 제목 행을 다시 그린다
             val repeat = headerRows > 0 && pos >= rb[headerRows]
             val headerH = if (repeat) u(rb[headerRows]) else 0f
             val room = bottom - top - headerH
-            var end = tableChunkEnd(t, cb, rb, pos, pos + h(room))
+            var end = tableChunkEnd(t, cb, rb, pos, pos + h(room), pageRoom)
             if (end <= pos) {
                 // 이 쪽에는 한 줄도 못 놓는다: 쪽 중간이면 새 쪽에서 다시, 쪽 맨 위면 억지로 자른다
-                if (top > bodyTop + 1f) {
+                if (top > contTop + 1f) {
                     nextColumn()
-                    top = bodyTop
+                    top = contTop
                     continue
                 }
                 end = min(total, pos + max(h(room), h(12f)))
@@ -1242,7 +1267,7 @@ class HRenderer(private val doc: HDoc) {
             pos = end
             if (pos < total) {
                 nextColumn()
-                top = bodyTop
+                top = contTop
             } else {
                 // 표가 끝난 쪽에서, 다음 문단이 표 아래에 이어지도록 기준 위치를 조정
                 lastVert = h(usedBottom - bodyTop) - 3000
@@ -1256,11 +1281,13 @@ class HRenderer(private val doc: HDoc) {
      * 표를 쪽 사이에서 나눌 때, 위에서 [pos]부터 시작해 [limit]까지 들어가는 곳 (HWPUNIT, 표 맨 위가 0).
      * 행이 통째로 들어가면 행 사이에서, 행 하나가 걸치면 그 행의 줄 사이에서 자른다. 하나도 못 놓으면 [pos]
      */
-    private fun tableChunkEnd(t: HTable, cb: IntArray, rb: IntArray, pos: Int, limit: Int): Int {
+    private fun tableChunkEnd(t: HTable, cb: IntArray, rb: IntArray, pos: Int, limit: Int, pageRoom: Int): Int {
         val rows = rb.size - 1
         if (limit >= rb[rows]) return rb[rows]
         var k = 0
         while (k < rows - 1 && rb[k + 1] <= limit) k++
+        // '셀 단위로 나눔': 행을 가르지 않고 통째로 다음 쪽에 둔다 (한 쪽보다 긴 행만 줄 사이에서 자른다)
+        if (t.pageBreak == "TABLE" && pos <= rb[k] && rb[k + 1] - rb[k] <= pageRoom) return if (rb[k] > pos) rb[k] else pos
         val from = max(pos, rb[k])
         val cut = rowCut(t, cb, rb, k, from, limit)
         if (cut > 0) return cut
@@ -1344,18 +1371,17 @@ class HRenderer(private val doc: HDoc) {
                 c?.restore()
             }
         }
-        // 테두리
+        c?.restore()
+        // 테두리: 굵은 바깥 선이 반만 남지 않게 자르기를 풀고, 잘린 칸은 보이는 부분만 두른다
         if (c != null) for (cell in cells) {
             val bf = doc.borderFills[cell.borderFillId] ?: doc.borderFills[t.borderFillId] ?: continue
             val r = cellRect(cell, cb, rb, x, originY)
-            drawBorder(c, r, bf)
-            // 잘린 자리에도 가로선을 긋는다 (칸이 다음 쪽으로 이어질 때)
             if (clipped) {
-                if (r.top < y - 0.5f) drawLine(c, r.left, y, r.right, y, bf.top)
-                if (r.bottom > yEnd + 0.5f) drawLine(c, r.left, yEnd, r.right, yEnd, bf.bottom)
+                r.top = max(r.top, y)
+                r.bottom = min(r.bottom, yEnd)
             }
+            drawBorder(c, r, bf)
         }
-        c?.restore()
     }
 
     /** 그러데이션 채우기: 색이 조금씩 다른 도형을 바깥(끝 색)에서 안(첫 색)으로 겹쳐 그린다 */
