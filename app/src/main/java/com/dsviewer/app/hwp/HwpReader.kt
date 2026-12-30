@@ -275,6 +275,17 @@ class HwpReader private constructor(private val cfb: Cfb) {
             val c = r.u32(36)
             if (c != 0xFFFFFFFFL) bf.fillColor = colorRef(c)
         }
+        // 그러데이션: 단색 채우기(12바이트)가 있으면 그 뒤에. 종류 1바이트, 나머지는 4바이트씩
+        if (fillType and 4L != 0L) {
+            val o = if (fillType and 1L != 0L) 48 else 36
+            val count = r.i32(o + 17)
+            // 색이 셋 이상이면 색마다 위치 값이 먼저 온다
+            val at = o + 21 + if (count > 2) count * 4 else 0
+            if (count in 1..64 && at + count * 4 <= r.data.size) {
+                val type = when (r.u8(o)) { 2 -> "RADIAL"; 3 -> "CONICAL"; 4 -> "SQUARE"; else -> "LINEAR" }
+                bf.gradient = HGradient(type, r.i32(o + 1), r.i32(o + 5), r.i32(o + 9), IntArray(count) { colorRef(r.u32(at + it * 4)) })
+            }
+        }
         return bf
     }
 
@@ -306,6 +317,7 @@ class HwpReader private constructor(private val cfb: Cfb) {
         val shade = r.u32(60)
         cs.shadeColor = if (shade == 0xFFFFFFFFL || (shade and 0xFFFFFF) == 0xFFFFFFL || shade shr 24 != 0L) null else colorRef(shade)
         cs.strikeColor = if (r.data.size >= 74) colorRef(r.u32(70)) else cs.color
+        cs.useHangulWidths(fontFaces[Lang.HANGUL].getOrNull(cs.faceIds[Lang.HANGUL]), prop and (1L shl 25) != 0L)
         return cs
     }
 

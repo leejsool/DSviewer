@@ -455,6 +455,16 @@ class HRenderer(private val doc: HDoc) {
         var anchorTop = Float.NaN
         var shift = 0
         val bodyH = h(bodyHeight)
+        val splitFloat = if (fallback) null else splitFloatingTable(para, segs, ps, bodyH)
+        if (splitFloat != null) {
+            // 표를 앞 문단 바로 아래에서 시작해 쪽마다 나눠 그리고, 글은 표가 끝난 쪽에서 저장된 자리에 놓는다
+            val x = when (splitFloat.horzRelTo) { "PAPER" -> 0f; "PAGE" -> bodyLeft; else -> columnLeft } + u(splitFloat.horzOffset)
+            drawTable(splitFloat, x, bodyTop + u(lastBottomVert + ps.prev + splitFloat.vertOffset + splitFloat.outTop), allowSplit = true)
+            splitTableBottom = -1
+            lastVert = 0
+            lastVertSize = 0
+            lastBottomVert = 0
+        }
 
         for ((i, seg) in segs.withIndex()) {
             var vp = seg.vertPos + shift
@@ -491,7 +501,23 @@ class HRenderer(private val doc: HDoc) {
             } else lastBottomVert = max(lastBottomVert, vp + seg.vertSize + seg.spacing)
         }
         if (fallback) lastBottomVert += ps.next
-        if (!anchorTop.isNaN()) drawFloating(para, anchorTop, columnLeft, columnWidth, behind = false)
+        if (!anchorTop.isNaN()) drawFloating(para, anchorTop, columnLeft, columnWidth, behind = false, skip = splitFloat)
+    }
+
+    /**
+     * 글자와 나란히 놓이지 않는(자리 차지) 표가 이 쪽에 다 안 들어가 다음 쪽으로 나뉘었고, 이 문단의 글은 그 아래에 있으면 그 표.
+     * 글의 저장된 세로 위치가 표 높이보다 위라면 표가 끝난 다음 쪽의 위치다
+     */
+    private fun splitFloatingTable(para: HPara, segs: List<LineSeg>, ps: ParaShape, bodyH: Int): HTable? {
+        val t = para.items.firstNotNullOfOrNull { (it as? PItem.Obj)?.obj as? HTable } ?: return null
+        if (t.treatAsChar || t.textWrap != "TOP_AND_BOTTOM" || t.vertRelTo != "PARA" || t.vertAlign != "TOP" ||
+            t.horzAlign != "LEFT" || t.pageBreak == "NONE" || !hasColumnContent) return null
+        val seg = segs.firstOrNull()?.takeIf { it.horzSize > 0 } ?: return null
+        // 저장된 표 높이는 나뉘기 전 값이라 실제 내용보다 작을 수 있다
+        val height = tableBounds(t)?.second?.last() ?: return null
+        val end = lastBottomVert + ps.prev + t.vertOffset + max(t.height, height)
+        // 앞 문단보다 위에 놓인 줄은 이미 쪽이 바뀐 것이라 아래에서 따로 다룬다
+        return t.takeIf { end > bodyH && seg.vertPos in lastBottomVert until end }
     }
 
     /** 제목 문단이 놓인 쪽과 높이를 적어 둔다 (그린 뒤 PDF 목차가 된다) */
@@ -624,7 +650,9 @@ class HRenderer(private val doc: HDoc) {
                     val s = when (c) {
                         ' ' -> " "
                         ' ' -> " "
-                        else -> if (shown != c) shown.toString() else text.substring(i, i + n)
+                        else -> if (shown != c) shown.toString() else text.substring(i, i + n).let {
+                            if (n == 2) HSymbols.displayExtra(it.codePointAt(0)) ?: it else it
+                        }
                     }
                     val cs = fonts.charShape(csId)
                     val w = if (cs.hangulWidths) hangulWidth(cs, paint, s, lang, isSpace) else when {
@@ -1063,11 +1091,11 @@ class HRenderer(private val doc: HDoc) {
 
     // ================= 개체 =================
 
-    private fun drawFloating(para: HPara, anchorTop: Float, cx: Float, cw: Float, behind: Boolean) {
+    private fun drawFloating(para: HPara, anchorTop: Float, cx: Float, cw: Float, behind: Boolean, skip: HObject? = null) {
         for (item in para.items) {
             if (item !is PItem.Obj) continue
             val o = item.obj
-            if (o.treatAsChar) continue
+            if (o.treatAsChar || o === skip) continue
             if ((o.textWrap == "BEHIND_TEXT") != behind) continue
             val w = u(o.width)
             val hh = u(o.height)
