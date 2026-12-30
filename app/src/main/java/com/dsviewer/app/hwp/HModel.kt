@@ -55,6 +55,8 @@ class CharShape(
     var spaceEm = 0f
     /** 한글·한자 글자마다 더할 폭 (글자 크기 비율). 기기 글꼴 한글(0.92)을 문서 글꼴 폭(1.0)에 맞출 때 */
     var eaExtraEm = 0f
+    /** 한글 방식 글자 폭: 자간은 글자 폭에 대한 비율이고(글자 크기 비율이 아님), 빈칸·한글 폭도 장평을 따른다 */
+    var hangulWidths = false
 }
 
 enum class Align { JUSTIFY, LEFT, RIGHT, CENTER, DISTRIBUTE, DISTRIBUTE_SPACE }
@@ -102,7 +104,11 @@ class BorderFill {
     var slash = false
     var backSlash = false
     var fillColor: Int? = null
+    var gradient: HGradient? = null
 }
+
+/** 그러데이션 채우기. [colors]의 첫 색이 가운데(또는 시작). [angle]·가운데 위치(%)는 종류에 따라 쓴다 */
+class HGradient(val type: String, val angle: Int, val centerX: Int, val centerY: Int, val colors: IntArray)
 
 /** 문단 번호/글머리표 정의 */
 class Numbering {

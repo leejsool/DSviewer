@@ -618,15 +618,16 @@ class HRenderer(private val doc: HDoc) {
                 '\r', '­' -> {}
                 else -> {
                     val isSpace = c == ' ' || c == ' ' || c == ' ' || c == '　'
-                    val lang = if (isSpace) Lang.LATIN else Lang.of(c)
+                    val shown = HSymbols.display(c)
+                    val lang = if (isSpace) Lang.LATIN else Lang.of(shown)
                     val paint = fonts.paint(csId, lang)
                     val s = when (c) {
                         ' ' -> " "
                         ' ' -> " "
-                        else -> text.substring(i, i + n)
+                        else -> if (shown != c) shown.toString() else text.substring(i, i + n)
                     }
                     val cs = fonts.charShape(csId)
-                    val w = when {
+                    val w = if (cs.hangulWidths) hangulWidth(cs, paint, s, lang, isSpace) else when {
                         isSpace && cs.spaceEm > 0f -> paint.textSize * cs.spaceEm
                         cs.eaExtraEm != 0f && (lang == Lang.HANGUL || lang == Lang.HANJA) -> paint.measureText(s) + paint.textSize * cs.eaExtraEm
                         else -> paint.measureText(s)
@@ -636,6 +637,13 @@ class HRenderer(private val doc: HDoc) {
             }
             i += n
         }
+    }
+
+    /** 한글과 같은 셈: (글자 폭 × 장평) × (1 + 자간). 자간이 글자 폭에 비례하므로 숫자·빈칸은 한글보다 덜 좁아진다 */
+    private fun hangulWidth(cs: CharShape, paint: Paint, s: String, lang: Int, isSpace: Boolean): Float {
+        var w = if (isSpace && cs.spaceEm > 0f) paint.textSize * cs.spaceEm * paint.textScaleX else paint.measureText(s)
+        if (lang == Lang.HANGUL || lang == Lang.HANJA) w += paint.textSize * cs.eaExtraEm * paint.textScaleX
+        return w * (1f + cs.spacings[lang] / 100f)
     }
 
     /** 글자 위치 [from, to) 범위의 조각들 */
@@ -749,13 +757,15 @@ class HRenderer(private val doc: HDoc) {
         var lastVisible = pieces.size - 1
         while (lastVisible >= 0 && (pieces[lastVisible].space || pieces[lastVisible].kind == Piece.BREAK ||
                 (para.endCharShape != null && pieces[lastVisible].kind == Piece.TAB && pieces[lastVisible].leader == "NONE"))) lastVisible--
+        // 줄 앞의 빈칸(들여쓰기로 친 것)은 양쪽 정렬로 늘리지 않는다: 늘리면 옆 문단과 시작 자리가 어긋난다
+        val firstVisible = pieces.indexOfFirst { !it.space }
         var natural = 0f
         var spaces = 0
         var chars = 0
         for (k in 0..lastVisible) {
             val pc = pieces[k]
             natural += pc.width
-            if (pc.space) spaces++
+            if (pc.space && k > firstVisible) spaces++
             if (pc.kind == Piece.CHAR || pc.kind == Piece.OBJ) chars++
         }
         val endsWithBreak = pieces.any { it.lineBreak }
@@ -787,7 +797,7 @@ class HRenderer(private val doc: HDoc) {
             pc.x = x
             var adv = pc.width
             if (k <= lastVisible) {
-                if (pc.space) adv += perSpace
+                if (pc.space && k > firstVisible) adv += perSpace
                 if (pc.kind == Piece.CHAR || pc.kind == Piece.OBJ) {
                     if (k < lastVisible) adv += perChar
                 }
@@ -1287,9 +1297,11 @@ class HRenderer(private val doc: HDoc) {
         // 배경
         if (c != null) for (cell in cells) {
             val bf = doc.borderFills[cell.borderFillId] ?: continue
+            val r = cellRect(cell, cb, rb, x, originY)
+            bf.gradient?.let { drawGradient(c, r, it) }
             val color = bf.fillColor ?: continue
             fillPaint.color = color
-            c.drawRect(cellRect(cell, cb, rb, x, originY), fillPaint)
+            c.drawRect(r, fillPaint)
         }
         // 내용
         for (cell in cells) {
@@ -1316,6 +1328,45 @@ class HRenderer(private val doc: HDoc) {
             }
         }
         c?.restore()
+    }
+
+    /** 그러데이션 채우기: 색이 조금씩 다른 도형을 바깥(끝 색)에서 안(첫 색)으로 겹쳐 그린다 */
+    private fun drawGradient(c: Canvas, r: RectF, g: HGradient) {
+        if (r.width() <= 0f || r.height() <= 0f) return
+        fun colorAt(t: Float): Int {
+            val f = t.coerceIn(0f, 1f) * (g.colors.size - 1)
+            val i = f.toInt().coerceAtMost(max(0, g.colors.size - 2))
+            val a = g.colors[i]
+            val b = g.colors[min(i + 1, g.colors.size - 1)]
+            fun mix(x: Int, y: Int) = (x + (y - x) * (f - i)).roundToInt()
+            return Color.rgb(mix(Color.red(a), Color.red(b)), mix(Color.green(a), Color.green(b)), mix(Color.blue(a), Color.blue(b)))
+        }
+        c.save()
+        c.clipRect(r)
+        fillPaint.color = colorAt(1f)
+        c.drawRect(r, fillPaint)
+        val cx = r.left + r.width() * g.centerX / 100f
+        val cy = r.top + r.height() * g.centerY / 100f
+        // 가장 먼 변까지: 정사각형으로 퍼지므로 납작한 띠에서는 좌우로만 색이 변한다 (한글과 같음)
+        val reach = max(max(cx - r.left, r.right - cx), max(cy - r.top, r.bottom - cy))
+        if (g.type == "LINEAR") {
+            c.rotate(-g.angle.toFloat(), r.centerX(), r.centerY())
+            val half = (r.width() + r.height()) / 2f
+            val rad = Math.toRadians(g.angle.toDouble())
+            val len = (abs(Math.sin(rad)) * r.width() + abs(Math.cos(rad)) * r.height()).toFloat()
+            for (k in 0 until GRADIENT_STEPS) {
+                fillPaint.color = colorAt(k / (GRADIENT_STEPS - 1f))
+                // 아래쪽 끝까지 칠하고 다음 색이 덮는다 (띠 사이에 틈이 보이지 않게)
+                val top = if (k == 0) r.centerY() - half else r.centerY() - len / 2f + len * k / GRADIENT_STEPS
+                c.drawRect(RectF(r.centerX() - half, top, r.centerX() + half, r.centerY() + half), fillPaint)
+            }
+        } else for (k in GRADIENT_STEPS - 1 downTo 1) {
+            val d = reach * k / GRADIENT_STEPS
+            fillPaint.color = colorAt((k - 1) / (GRADIENT_STEPS - 1f))
+            val box = RectF(cx - d, cy - d, cx + d, cy + d)
+            if (g.type == "SQUARE") c.drawRect(box, fillPaint) else c.drawOval(box, fillPaint)
+        }
+        c.restore()
     }
 
     private fun cellRect(cell: HCell, cb: IntArray, rb: IntArray, x: Float, originY: Float): RectF {
@@ -1597,6 +1648,7 @@ class HRenderer(private val doc: HDoc) {
     }
 
     companion object {
+        private const val GRADIENT_STEPS = 50
         private val DEFAULT_PARA = ParaShape()
 
         fun formatNumber(n: Int, format: String): String {
