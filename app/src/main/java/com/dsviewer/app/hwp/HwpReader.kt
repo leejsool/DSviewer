@@ -698,10 +698,16 @@ class HwpReader private constructor(private val cfb: Cfb) {
                     ce.col = c.u16(8); ce.row = c.u16(10)
                     ce.colSpan = c.u16(12).coerceAtLeast(1); ce.rowSpan = c.u16(14).coerceAtLeast(1)
                     ce.width = c.i32(16); ce.height = c.i32(20)
-                    ce.marginLeft = c.u16(24); ce.marginRight = c.u16(26)
-                    ce.marginTop = c.u16(28); ce.marginBottom = c.u16(30)
+                    // '안 여백 지정'을 켠 칸만 제 여백을 쓰고, 나머지는 표의 안쪽 여백을 따른다 (저장된 칸 여백은 무시)
+                    ce.hasMargin = c.u16(6) and 1 != 0
+                    if (ce.hasMargin) {
+                        ce.marginLeft = c.u16(24); ce.marginRight = c.u16(26)
+                        ce.marginTop = c.u16(28); ce.marginBottom = c.u16(30)
+                    } else {
+                        ce.marginLeft = t.inLeft; ce.marginRight = t.inRight
+                        ce.marginTop = t.inTop; ce.marginBottom = t.inBottom
+                    }
                     ce.borderFillId = c.u16(32)
-                    ce.hasMargin = true
                     ce.header = t.repeatHeader && ce.row == 0
                     cell = ce
                 }
