@@ -37,7 +37,8 @@ class HFonts(private val doc: HDoc) {
                 isFakeBoldText = cs.bold || isHeavy(face)
                 if (cs.italic) textSkewX = -0.2f
                 textScaleX = (cs.ratios[lang] / 100f).coerceIn(0.3f, 3f)
-                letterSpacing = cs.spacings[lang] / 100f
+                // 한글 방식 자간은 글자마다 폭에 곱하므로(HRenderer.charPieces) 여기서는 넣지 않는다
+                letterSpacing = if (cs.hangulWidths) 0f else cs.spacings[lang] / 100f
             }
         }
     }
